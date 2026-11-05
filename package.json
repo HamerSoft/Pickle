@@ -1,0 +1,32 @@
+{
+  "name": "com.hamersoft.pickle",
+  "version": "0.1.0",
+  "displayName": "HamerSoft Pickle",
+  "description": "A Gherkin driver for the Unity3D test framework.",
+  "unity": "2021.3",
+  "documentationUrl": "https://github.com/HamerSoft/Pickle",
+  "changelogUrl": "https://github.com/HamerSoft/Pickle/blob/main/CHANGELOG.md",
+  "license": "MIT",
+  "licensesUrl": "License.md",
+  "keywords": [
+    "HamerSoft",
+    "Unity3D",
+    "Pickle",
+    "Gherkin",
+    "Unit",
+    "Testing",
+    "Test",
+    "Cucumber",
+    "Acceptance"
+  ],
+  "author": {
+    "name": "HamerSoft",
+    "url": "https://hamersoft.com",
+    "email": "r.hamers@hamersoft.com"
+  },
+  "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.2.2",
+    "com.unity.nuget.mono-cecil": "1.11.6"
+  },
+  "hideInEditor": false
+}
