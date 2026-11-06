@@ -75,6 +75,10 @@ step registry rather than inventing a parallel mechanism.
   Phase 1).
 - No UniTask, no `async Task` step signatures. Step methods return
   either `void` or `IEnumerator`.
+- No C# 9+-only constructs like `record` types — they need a
+  `LangVersion`/`csc.rsp` bump that isn't on by default and is an easy
+  thing to get out of sync between Mono and CoreCLR. Small data-holder
+  types use plain `readonly struct`s instead.
 - `.feature` files must live inside a test assembly's folder tree (under
   `Tests/EditMode/...` or `Tests/PlayMode/...`), never inside a runtime/
   shipping assembly's folder tree.
@@ -126,7 +130,19 @@ scan over the relevant test assembly/assemblies; nothing is matched by
 class name or file name.
 
 ```csharp
-record StepBinding(Regex Pattern, MethodInfo Method, Type DeclaringType);
+readonly struct StepBinding
+{
+    public readonly Regex Pattern;
+    public readonly MethodInfo Method;
+    public readonly Type DeclaringType;
+
+    public StepBinding(Regex pattern, MethodInfo method, Type declaringType)
+    {
+        Pattern = pattern;
+        Method = method;
+        DeclaringType = declaringType;
+    }
+}
 
 class StepRegistry
 {
