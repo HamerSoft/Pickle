@@ -26,6 +26,13 @@ namespace HamerSoft.Pickle.Editor.Discovery
     {
         readonly Dictionary<Type, object> m_Instances = new Dictionary<Type, object>();
 
+        public ScenarioContainer()
+        {
+            // A step class asking for the ScenarioContainer (e.g. the built-in Eventually step, which resolves its
+            // inner step through it) must get this scenario's container, not a fresh, empty one built by Resolve.
+            m_Instances[typeof(ScenarioContainer)] = this;
+        }
+
         /// <summary>Seeds the container with an existing instance, returned for requests of type T.</summary>
         public void Register<T>(T instance)
         {

@@ -167,14 +167,17 @@ namespace HamerSoft.Pickle.Editor.Execution
 
     /// <summary>
     /// Everything one feature file's scenario tests share: its name for reporting, and the step/hook registries
-    /// scanned from the test assembly. Scanning happens once, on the first scenario run, so building the test
-    /// tree stays cheap.
+    /// for the test assembly. The registries are built lazily on the first scenario run (so building the test tree
+    /// stays cheap) and then cached per assembly for the lifetime of the domain - every feature file of an assembly
+    /// shares one scan. Unity rebuilds the domain on every recompile, which is the natural invalidation point.
     /// </summary>
     public sealed class PickleFeatureRun
     {
+        static readonly object CacheLock = new object();
+        static readonly Dictionary<Assembly, StepAndHookRegistries> Cache = new Dictionary<Assembly, StepAndHookRegistries>();
+
         readonly Assembly _stepAssembly;
-        StepRegistry _registry;
-        HookRegistry _hooks;
+        StepAndHookRegistries _registries;
 
         public string FeatureName { get; }
 
@@ -184,36 +187,61 @@ namespace HamerSoft.Pickle.Editor.Execution
             _stepAssembly = stepAssembly;
         }
 
-        public StepRegistry Registry
+        public StepRegistry Registry => Registries.Steps;
+
+        public HookRegistry Hooks => Registries.Hooks;
+
+        StepAndHookRegistries Registries
         {
             get
             {
-                EnsureScanned();
-                return _registry;
+                if (_registries == null)
+                    _registries = For(_stepAssembly);
+                return _registries;
             }
         }
 
-        public HookRegistry Hooks
+        /// <summary>
+        /// The assemblies whose step definitions and hooks a test assembly's scenarios can use: the test assembly
+        /// itself, plus Pickle's own assembly for the built-in steps (e.g. Eventually).
+        /// </summary>
+        internal static IReadOnlyList<Assembly> StepAssembliesFor(Assembly testAssembly)
         {
-            get
+            var builtIns = typeof(EventuallySteps).Assembly;
+            return testAssembly == builtIns ? new[] { testAssembly } : new[] { testAssembly, builtIns };
+        }
+
+        static StepAndHookRegistries For(Assembly testAssembly)
+        {
+            lock (CacheLock)
             {
-                EnsureScanned();
-                return _hooks;
+                if (Cache.TryGetValue(testAssembly, out var cached))
+                    return cached;
+
+                var registry = new StepRegistry();
+                var hooks = new HookRegistry();
+                foreach (var assembly in StepAssembliesFor(testAssembly))
+                {
+                    registry.ScanAssembly(assembly);
+                    hooks.ScanAssembly(assembly);
+                }
+
+                var built = new StepAndHookRegistries(registry, hooks);
+                Cache[testAssembly] = built;
+                return built;
             }
         }
 
-        void EnsureScanned()
+        sealed class StepAndHookRegistries
         {
-            if (_registry != null)
-                return;
+            public readonly StepRegistry Steps;
+            public readonly HookRegistry Hooks;
 
-            var registry = new StepRegistry();
-            registry.ScanAssembly(_stepAssembly);
-            var hooks = new HookRegistry();
-            hooks.ScanAssembly(_stepAssembly);
-
-            _hooks = hooks;
-            _registry = registry;
+            public StepAndHookRegistries(StepRegistry steps, HookRegistry hooks)
+            {
+                Steps = steps;
+                Hooks = hooks;
+            }
         }
 
         public override string ToString() => FeatureName;

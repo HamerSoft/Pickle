@@ -11,6 +11,12 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         public InventorySteps(PlayerContext p) => Player = p;
     }
 
+    class NeedsContainer
+    {
+        public ScenarioContainer Container;
+        public NeedsContainer(ScenarioContainer c) => Container = c;
+    }
+
     class CycleA { public CycleA(CycleB b) { } }
     class CycleB { public CycleB(CycleA a) { } }
 
@@ -41,6 +47,21 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             var seeded = new PlayerContext();
             container.Register(seeded);
             Assert.AreSame(seeded, container.Resolve(typeof(PlayerContext)));
+        }
+
+        [Test]
+        public void Resolve_ReturnsTheContainerItself_WhenAskedForAScenarioContainer()
+        {
+            var container = new ScenarioContainer();
+            Assert.AreSame(container, container.Resolve(typeof(ScenarioContainer)));
+        }
+
+        [Test]
+        public void Resolve_InjectsTheContainerItself_IntoAStepClassThatAsksForIt()
+        {
+            var container = new ScenarioContainer();
+            var steps = (NeedsContainer)container.Resolve(typeof(NeedsContainer));
+            Assert.AreSame(container, steps.Container);
         }
 
         [Test]

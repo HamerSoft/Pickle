@@ -165,6 +165,34 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             finally { DeleteTempFeature(featurePath); }
         }
 
+        [Test]
+        public void BuildFrom_EventuallyStep_IsReachable_AndRetriesInnerStepsAgainstTheScenariosOwnSharedContext()
+        {
+            // Critical #2 regression, through the real pipeline: the built-in Eventually step lives in Pickle's own
+            // assembly (must be scanned), its inner steps must resolve the SAME scenario-scoped context the other
+            // step classes got (not a fresh container), and an IEnumerator inner step's body must actually run.
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: Eventually pipeline\n" +
+                "  Scenario: Shared context\n" +
+                "    Given the eventually-fixture context is primed\n" +
+                "    Then eventually the eventually-fixture context reads primed within 1 seconds\n" +
+                "    Then eventually the eventually-fixture coroutine check passes on attempt 3 within 5 seconds\n" +
+                "    Then the eventually-fixture coroutine check ran 3 times\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var test = (TestMethod)suites.Single(s => s.Name == "Eventually pipeline").Tests.Single();
+                EventuallyFixtureContext.Instances.Clear();
+
+                var enumerator = (IEnumerator)test.Method.MethodInfo.Invoke(null, test.parms.OriginalArguments);
+                while (enumerator.MoveNext()) { }
+
+                Assert.AreEqual(1, EventuallyFixtureContext.Instances.Count,
+                    "every step class in the scenario, including ones resolved by Eventually, must share one context");
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
         static string WriteTempFeature(Assembly assembly, string content)
         {
             var asmdefPath = CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(assembly.GetName().Name);

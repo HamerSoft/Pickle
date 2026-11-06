@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Reflection;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Parsing;
 
@@ -46,17 +45,32 @@ namespace HamerSoft.Pickle.Editor.Execution.BuiltInSteps
                 var instance = binding.Method.IsStatic ? null : m_Container.Resolve(binding.DeclaringType);
 
                 Exception failure = null;
+                IEnumerator routine = null;
                 try
                 {
-                    binding.Method.Invoke(instance, args);
-                }
-                catch (TargetInvocationException e)
-                {
-                    failure = e.InnerException ?? e;
+                    routine = CoroutinePump.Invoke(binding.Method, instance, args) as IEnumerator;
                 }
                 catch (Exception e)
                 {
-                    failure = e;
+                    failure = CoroutinePump.Unwrap(e);
+                }
+
+                // An IEnumerator-returning inner step only runs its body when pumped (C# iterators are lazy). A
+                // failure part-way through counts as a failed attempt and is retried exactly like a synchronous one.
+                if (routine != null)
+                {
+                    var pump = CoroutinePump.Pump(routine, e => failure = e);
+                    try
+                    {
+                        while (pump.MoveNext())
+                        {
+                            yield return pump.Current;
+                        }
+                    }
+                    finally
+                    {
+                        (pump as IDisposable)?.Dispose();
+                    }
                 }
 
                 if (failure == null)
