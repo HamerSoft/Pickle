@@ -30,6 +30,7 @@ namespace HamerSoft.Pickle.Editor.Execution
     public sealed class GherkinSuiteAttribute : Attribute, IFixtureBuilder
     {
         internal const string ParseErrorTestName = "Feature file could not be parsed";
+        internal const string OutlineErrorSuffix = " (invalid Scenario Outline)";
 
         static readonly MethodInfo RunScenarioMethod =
             typeof(PickleScenarioTestMethods).GetMethod(nameof(PickleScenarioTestMethods.RunPickleScenario));
@@ -75,7 +76,27 @@ namespace HamerSoft.Pickle.Editor.Execution
             {
                 // Feature tags apply to every scenario in the file, alongside the scenario's own.
                 var tags = feature.Tags.Concat(scenario.Tags).Select(StripTagPrefix).Distinct().ToList();
-                foreach (var scenarioCase in ScenarioStepListBuilder.Build(feature, scenario))
+
+                IReadOnlyList<PickleScenarioCase> cases;
+                try
+                {
+                    cases = ScenarioStepListBuilder.Build(feature, scenario);
+                }
+                catch (PickleOutlinePlaceholderException e)
+                {
+                    // One malformed outline (or a Background step with a stray <placeholder>) becomes one failing
+                    // test for that scenario; it must not escape BuildFrom and take every feature in the assembly
+                    // down with it.
+                    var errorName = UniqueName(scenario.Name + OutlineErrorSuffix, usedTestNames);
+                    var message = $"Scenario Outline \"{scenario.Name}\" in feature \"{suiteName}\" could not be expanded: {e.Message}";
+                    var errorTest = BuildFailingTest(markerType, suite, errorName, message);
+                    foreach (var tag in tags)
+                        errorTest.Properties.Add(PropertyNames.Category, tag);
+                    suite.Add(errorTest);
+                    continue;
+                }
+
+                foreach (var scenarioCase in cases)
                 {
                     var testName = UniqueName(scenarioCase.TestName, usedTestNames);
                     var test = BuildScenarioTest(markerType, suite, testName, run, scenarioCase);
@@ -112,11 +133,17 @@ namespace HamerSoft.Pickle.Editor.Execution
         TestSuite BuildParseErrorSuite(ITypeInfo markerType, string suiteName, string message)
         {
             var suite = CreateSuite(markerType, suiteName);
+            suite.Add(BuildFailingTest(markerType, suite, ParseErrorTestName, message));
+            return suite;
+        }
+
+        /// <summary>A runnable test that always fails with <paramref name="message"/>: the stand-in for input Pickle could not build.</summary>
+        TestMethod BuildFailingTest(ITypeInfo markerType, TestSuite suite, string testName, string message)
+        {
             var parms = new TestCaseParameters(new object[] { message });
             var test = _builder.BuildTestMethod(WrapMethod(markerType, FailParseMethod), suite, parms);
-            Rename(test, suite, ParseErrorTestName);
-            suite.Add(test);
-            return suite;
+            Rename(test, suite, testName);
+            return test;
         }
 
         static TestSuite CreateSuite(ITypeInfo markerType, string suiteName)
@@ -265,7 +292,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             return ScenarioRunner.Run(scenarioCase, feature.FeatureName, registry, container, feature.Hooks);
         }
 
-        /// <summary>Stands in for the scenarios of a feature file that failed to parse.</summary>
+        /// <summary>Stands in for input Pickle could not turn into runnable scenarios (a feature file that failed to parse, an outline that could not be expanded).</summary>
         public static void FailWithParseError(string message)
         {
             Assert.Fail(message);

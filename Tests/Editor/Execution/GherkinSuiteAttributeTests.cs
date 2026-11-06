@@ -194,6 +194,40 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void BuildFrom_AnOutlineWithAMissingColumn_BecomesOneFailingTest_WithoutBreakingOtherFeatures()
+        {
+            var validPath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: Valid alongside broken\n  Scenario: Fine\n    Given step one\n");
+            var brokenPath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: Broken outline\n" +
+                "  Scenario Outline: Bad column\n    Given step <missing>\n    Examples:\n      | v |\n      | 1 |\n" +
+                "  Scenario: Fine in the same file\n    Given step one\n");
+            var backgroundPath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: Broken background placeholder\n  Background:\n    Given step <nope>\n" +
+                "  Scenario Outline: Outline\n    Given step one\n    Examples:\n      | v |\n      | 1 |\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+
+                Assert.AreEqual("Fine", suites.Single(s => s.Name == "Valid alongside broken").Tests.Single().Name);
+
+                var broken = suites.Single(s => s.Name == "Broken outline");
+                Assert.AreEqual(2, broken.Tests.Count);
+                Assert.IsTrue(broken.Tests.Any(t => t.Name == "Fine in the same file"));
+                AssertFailsWhenInvoked((TestMethod)broken.Tests.Single(t => t.Name.StartsWith("Bad column")), "missing");
+
+                var background = suites.Single(s => s.Name == "Broken background placeholder");
+                AssertFailsWhenInvoked((TestMethod)background.Tests.Single(), "nope");
+            }
+            finally
+            {
+                DeleteTempFeature(validPath);
+                DeleteTempFeature(brokenPath);
+                DeleteTempFeature(backgroundPath);
+            }
+        }
+
+        [Test]
         public void BuildFrom_BuildsEveryExamplesBlock_AndAppliesABlocksTagsOnlyToItsOwnRows()
         {
             var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
@@ -226,6 +260,15 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
                 CollectionAssert.Contains(tests[1].Properties["Category"], "ruled");
             }
             finally { DeleteTempFeature(featurePath); }
+        }
+
+        static void AssertFailsWhenInvoked(TestMethod test, string expectedInMessage)
+        {
+            Assert.AreEqual(RunState.Runnable, test.RunState);
+            var thrown = Assert.Throws<TargetInvocationException>(
+                () => test.Method.MethodInfo.Invoke(null, test.parms.OriginalArguments));
+            Assert.IsInstanceOf<AssertionException>(thrown.InnerException);
+            StringAssert.Contains(expectedInMessage, thrown.InnerException.Message);
         }
 
         static string WriteTempFeature(Assembly assembly, string content)
