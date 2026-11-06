@@ -79,7 +79,8 @@ namespace HamerSoft.Pickle.Editor.Execution
                 {
                     var testName = UniqueName(scenarioCase.TestName, usedTestNames);
                     var test = BuildScenarioTest(markerType, suite, testName, run, scenarioCase);
-                    foreach (var tag in tags)
+                    // An Examples block's own tags apply only to that block's rows.
+                    foreach (var tag in tags.Concat(scenarioCase.Tags.Select(StripTagPrefix)).Distinct())
                         test.Properties.Add(PropertyNames.Category, tag);
                     suite.Add(test);
                 }

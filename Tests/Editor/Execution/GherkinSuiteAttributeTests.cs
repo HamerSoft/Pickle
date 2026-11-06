@@ -193,6 +193,41 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             finally { DeleteTempFeature(featurePath); }
         }
 
+        [Test]
+        public void BuildFrom_BuildsEveryExamplesBlock_AndAppliesABlocksTagsOnlyToItsOwnRows()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: Two examples blocks\n" +
+                "  Scenario Outline: O\n    Given step one\n" +
+                "    Examples: first\n      | v |\n      | 1 |\n      | 2 |\n" +
+                "    @second\n    Examples: second\n      | v |\n      | 3 |\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var tests = suites.Single(s => s.Name == "Two examples blocks").Tests;
+                Assert.AreEqual(new[] { "O (v: 1)", "O (v: 2)", "O (v: 3)" }, tests.Select(t => t.Name).ToArray());
+                CollectionAssert.DoesNotContain(tests[0].Properties["Category"], "second");
+                CollectionAssert.Contains(tests[2].Properties["Category"], "second");
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFrom_BuildsScenariosNestedInARule()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: With a rule\n  Scenario: Top\n    Given step one\n" +
+                "  @ruled\n  Rule: R\n    Scenario: Inside\n      Given step one\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var tests = suites.Single(s => s.Name == "With a rule").Tests;
+                Assert.AreEqual(new[] { "Top", "Inside" }, tests.Select(t => t.Name).ToArray());
+                CollectionAssert.Contains(tests[1].Properties["Category"], "ruled");
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
         static string WriteTempFeature(Assembly assembly, string content)
         {
             var asmdefPath = CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(assembly.GetName().Name);

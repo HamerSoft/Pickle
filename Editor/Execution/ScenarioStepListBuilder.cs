@@ -25,10 +25,14 @@ namespace HamerSoft.Pickle.Editor.Execution
         public string TestName { get; }
         public IReadOnlyList<PickleStep> Steps { get; }
 
-        public PickleScenarioCase(string testName, IReadOnlyList<PickleStep> steps)
+        /// <summary>Tags that apply to this case only (an outline row's Examples-block tags), on top of the scenario's.</summary>
+        public IReadOnlyList<string> Tags { get; }
+
+        public PickleScenarioCase(string testName, IReadOnlyList<PickleStep> steps, IReadOnlyList<string> tags = null)
         {
             TestName = testName;
             Steps = steps;
+            Tags = tags ?? Array.Empty<string>();
         }
     }
 
@@ -50,13 +54,14 @@ namespace HamerSoft.Pickle.Editor.Execution
 
             var cases = new List<PickleScenarioCase>();
             var usedNames = new HashSet<string>();
-            foreach (var row in scenario.Examples.Rows)
+            for (var i = 0; i < scenario.Examples.Rows.Count; i++)
             {
+                var row = scenario.Examples.Rows[i];
                 var steps = feature.Background.Concat(scenario.Steps)
                     .Select(step => Substitute(step, row))
                     .ToList();
                 var name = UniqueName(BuildName(scenario.Name, scenario.Examples.Columns, row), usedNames);
-                cases.Add(new PickleScenarioCase(name, steps));
+                cases.Add(new PickleScenarioCase(name, steps, scenario.Examples.TagsForRow(i)));
             }
             return cases;
         }
@@ -76,10 +81,15 @@ namespace HamerSoft.Pickle.Editor.Execution
         static string BuildName(string title, IReadOnlyList<string> columns, IReadOnlyDictionary<string, string> row)
         {
             var sb = new StringBuilder(title).Append(" (");
-            for (var i = 0; i < columns.Count; i++)
+            var first = true;
+            foreach (var column in columns)
             {
-                if (i > 0) sb.Append(", ");
-                sb.Append(columns[i]).Append(": ").Append(row[columns[i]]);
+                // Separate Examples blocks may have different headers; name a row by the columns it actually has.
+                if (!row.TryGetValue(column, out var value))
+                    continue;
+                if (!first) sb.Append(", ");
+                first = false;
+                sb.Append(column).Append(": ").Append(value);
             }
             return sb.Append(')').ToString();
         }

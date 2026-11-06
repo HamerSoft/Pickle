@@ -46,15 +46,35 @@ namespace HamerSoft.Pickle.Editor.Parsing
         }
     }
 
+    /// <summary>
+    /// The rows of every Examples block of one Scenario Outline, concatenated in file order. <see cref="Columns"/> is
+    /// the union of all blocks' headers (in first-seen order); each row only holds its own block's columns.
+    /// </summary>
     public sealed class PickleExamples
     {
+        static readonly IReadOnlyList<string> NoTags = new string[0];
+
         public IReadOnlyList<string> Columns { get; }
         public IReadOnlyList<IReadOnlyDictionary<string, string>> Rows { get; }
 
-        public PickleExamples(IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyDictionary<string, string>> rows)
+        /// <summary>
+        /// Per-row tags (the tags of the Examples block each row came from, including the leading '@'), parallel to
+        /// <see cref="Rows"/>. Empty when no block was tagged.
+        /// </summary>
+        public IReadOnlyList<IReadOnlyList<string>> RowTags { get; }
+
+        public PickleExamples(IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyDictionary<string, string>> rows,
+            IReadOnlyList<IReadOnlyList<string>> rowTags = null)
         {
             Columns = columns;
             Rows = rows;
+            RowTags = rowTags ?? new List<IReadOnlyList<string>>();
+        }
+
+        /// <summary>The tags for row <paramref name="index"/>, or none.</summary>
+        public IReadOnlyList<string> TagsForRow(int index)
+        {
+            return index < RowTags.Count && RowTags[index] != null ? RowTags[index] : NoTags;
         }
     }
 

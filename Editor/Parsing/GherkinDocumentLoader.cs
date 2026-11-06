@@ -34,30 +34,74 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 ? background.Steps.Select(MapStep).ToList()
                 : new List<PickleStep>();
 
-            var scenarios = feature.Children.OfType<Scenario>().Select(MapScenario).ToList();
+            var scenarios = new List<PickleScenario>();
+            foreach (var child in feature.Children)
+            {
+                switch (child)
+                {
+                    case Scenario scenario:
+                        scenarios.Add(MapScenario(scenario, new List<PickleStep>(), new List<string>()));
+                        break;
+                    case Rule rule:
+                        // Pickle's model is flat: a Rule's scenarios join the feature's list, each carrying the
+                        // Rule's own Background steps (run after the Feature's Background) and the Rule's tags.
+                        var ruleBackground = rule.Children.OfType<Background>().FirstOrDefault();
+                        var ruleBackgroundSteps = ruleBackground != null
+                            ? ruleBackground.Steps.Select(MapStep).ToList()
+                            : new List<PickleStep>();
+                        var ruleTags = rule.Tags.Select(tag => tag.Name).ToList();
+                        scenarios.AddRange(rule.Children.OfType<Scenario>()
+                            .Select(s => MapScenario(s, ruleBackgroundSteps, ruleTags)));
+                        break;
+                }
+            }
 
             var tags = feature.Tags.Select(tag => tag.Name).ToList();
 
             return new PickleFeature(feature.Name, backgroundSteps, scenarios, tags);
         }
 
-        private static PickleScenario MapScenario(Scenario scenario)
+        private static PickleScenario MapScenario(Scenario scenario, IReadOnlyList<PickleStep> ruleBackground,
+            IReadOnlyList<string> ruleTags)
         {
-            var steps = scenario.Steps.Select(MapStep).ToList();
-            var tags = scenario.Tags.Select(tag => tag.Name).ToList();
-            var examples = scenario.Examples.Select(MapExamples).FirstOrDefault();
+            var steps = ruleBackground.Concat(scenario.Steps.Select(MapStep)).ToList();
+            var tags = ruleTags.Concat(scenario.Tags.Select(tag => tag.Name)).Distinct().ToList();
+            var examples = MapExamples(scenario.Examples.ToList());
 
             return new PickleScenario(scenario.Name, steps, tags, examples);
         }
 
-        private static PickleExamples MapExamples(Examples examples)
+        /// <summary>Concatenates every Examples block's rows (null when the scenario has none, i.e. is not an outline).</summary>
+        private static PickleExamples MapExamples(IReadOnlyList<Examples> blocks)
         {
-            var columns = examples.TableHeader.Cells.Select(cell => cell.Value).ToList();
-            var rows = examples.TableBody
-                .Select(row => MapExamplesRow(columns, row))
-                .ToList();
+            if (blocks.Count == 0)
+                return null;
 
-            return new PickleExamples(columns, rows);
+            var columns = new List<string>();
+            var rows = new List<IReadOnlyDictionary<string, string>>();
+            var rowTags = new List<IReadOnlyList<string>>();
+            foreach (var block in blocks)
+            {
+                // A header-less Examples block (just the keyword) has no rows.
+                if (block.TableHeader == null)
+                    continue;
+
+                var blockColumns = block.TableHeader.Cells.Select(cell => cell.Value).ToList();
+                foreach (var column in blockColumns)
+                {
+                    if (!columns.Contains(column))
+                        columns.Add(column);
+                }
+
+                var blockTags = block.Tags.Select(tag => tag.Name).ToList();
+                foreach (var row in block.TableBody)
+                {
+                    rows.Add(MapExamplesRow(blockColumns, row));
+                    rowTags.Add(blockTags);
+                }
+            }
+
+            return new PickleExamples(columns, rows, rowTags);
         }
 
         private static IReadOnlyDictionary<string, string> MapExamplesRow(IReadOnlyList<string> columns, TableRow row)
