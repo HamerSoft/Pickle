@@ -9,5 +9,9 @@
 		"nunit.framework.dll",
 		"Gherkin.dll",
 		"CucumberExpressions.dll"
+	],
+	"autoReferenced": false,
+	"defineConstraints": [
+		"UNITY_INCLUDE_TESTS"
 	]
 }
