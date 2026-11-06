@@ -12,6 +12,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
 
         public bool Primed;
         public int CoroutineAttempts;
+        public int NestedAttempts;
 
         public EventuallyFixtureContext() => Instances.Add(this);
     }
@@ -44,6 +45,21 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             yield return null;
             if (m_Context.CoroutineAttempts < attempt)
                 throw new AssertionException("attempt " + m_Context.CoroutineAttempts + " is too early");
+        }
+
+        /// <summary>A coroutine inner step whose failure happens inside a nested helper coroutine.</summary>
+        [Then(@"^the eventually-fixture nested check passes on attempt (\d+)$")]
+        public IEnumerator NestedPassesOnAttempt(int attempt)
+        {
+            m_Context.NestedAttempts++;
+            yield return NestedCheck(attempt);
+        }
+
+        IEnumerator NestedCheck(int attempt)
+        {
+            yield return null;
+            if (m_Context.NestedAttempts < attempt)
+                throw new AssertionException("nested attempt " + m_Context.NestedAttempts + " is too early");
         }
     }
 }

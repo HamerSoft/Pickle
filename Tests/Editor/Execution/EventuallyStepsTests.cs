@@ -68,6 +68,25 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void Eventually_RetriesWhenANestedCoroutineInsideTheInnerStepFails()
+        {
+            var registry = new StepRegistry(); registry.ScanAssembly(typeof(EventuallyFixtureCheckingSteps).Assembly);
+            var container = new ScenarioContainer();
+            var clock = new FakeClock();
+            var steps = new EventuallySteps(registry, container, clock);
+
+            var e = steps.Eventually("the eventually-fixture nested check passes on attempt 3", 5);
+            while (e.MoveNext())
+            {
+                Assert.IsNotInstanceOf<System.Collections.IEnumerator>(e.Current, "nested coroutines are pumped, not handed on");
+                clock.Now += 0.1f;
+            }
+
+            var context = (EventuallyFixtureContext)container.Resolve(typeof(EventuallyFixtureContext));
+            Assert.AreEqual(3, context.NestedAttempts);
+        }
+
+        [Test]
         public void Eventually_TimesOut_WhenACoroutineInnerStepKeepsFailingPartWay()
         {
             var registry = new StepRegistry(); registry.ScanAssembly(typeof(EventuallyFixtureCheckingSteps).Assembly);

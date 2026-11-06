@@ -1,4 +1,5 @@
 using System.IO;
+using HamerSoft.Pickle.Editor.Execution;
 using UnityEditor;
 using UnityEditor.TestTools.TestRunner.Api;
 using UnityEngine;
@@ -33,6 +34,9 @@ namespace HamerSoft.Pickle.Editor.Reporting
 
             public void RunFinished(ITestResultAdaptor result)
             {
+                // A scenario abandoned by the run's last test (e.g. a timeout) is finished off and recorded now,
+                // into this run's report, instead of lingering until some later run.
+                ScenarioRunner.RunPendingCleanup();
                 PrettyReportWriter.WriteToFile(ReportAccumulator.Drain(), ReportPath);
             }
 
@@ -42,6 +46,8 @@ namespace HamerSoft.Pickle.Editor.Reporting
 
             public void TestFinished(ITestResultAdaptor result)
             {
+                // Finish off this test's scenario straight away if it was abandoned (e.g. a timeout).
+                ScenarioRunner.RunPendingCleanupFor(result?.Test?.FullName);
             }
         }
     }

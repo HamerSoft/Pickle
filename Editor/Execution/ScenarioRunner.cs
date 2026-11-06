@@ -16,9 +16,11 @@ namespace HamerSoft.Pickle.Editor.Execution
     /// <remarks>
     /// <para>The after-scenario hooks always run and the result is always recorded: on success, on a step
     /// failure, and on a before-scenario hook failure. If the scenario's enumerator is abandoned part-way it is
-    /// cleaned up either when the enumerator is disposed or, if nobody disposes it (Unity's test runner does not
-    /// dispose a timed-out test's enumerator), at the start of the next scenario, so its state cannot leak into
-    /// that next scenario.</para>
+    /// cleaned up when the enumerator is disposed or, if nobody disposes it (Unity's test runner does not
+    /// dispose a timed-out test's enumerator), when the Test Runner reports the test (or the run) finished, or at
+    /// the latest at the start of the next scenario, so its state cannot leak into that next scenario or into a
+    /// later run's report. A failure inside a nested coroutine (<c>yield return Helper();</c>) is not an
+    /// abandonment: <see cref="CoroutinePump"/> pumps nested coroutines itself and catches it like any other.</para>
     /// <para>Failure precedence: the first failure wins and is the one rethrown - a before-hook failure (no steps
     /// run), otherwise the first failing step. An after-hook failure is rethrown only when nothing failed before
     /// it; otherwise it is recorded in the report alongside the original failure, which is left untouched.</para>
@@ -34,13 +36,37 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// <summary>Report entry text marking a scenario that was stopped before it finished.</summary>
         public const string AbandonedStepText = "[Scenario abandoned before it finished]";
 
-        // Cleanup for a scenario that was started but never ran its after-hooks (abandoned and never disposed).
-        static Action s_PendingCleanup;
+        /// <summary>Report entry text added when an abandoned scenario's after-hooks had to be cut short.</summary>
+        public static readonly string AfterHooksCutShortText =
+            "The abandoned scenario's after-scenario hooks were stopped before they finished. (Outside a running " +
+            "test they cannot wait for frames, so they get at most " + CoroutinePump.MaxSynchronousIterations +
+            " steps.)";
+
+        // Cleanup for a scenario that was started but never finished (abandoned and never disposed - e.g. a Unity
+        // test timeout). Produces a routine that runs its outstanding after-hooks and records it.
+        static Func<IEnumerator> s_PendingCleanup;
+
+        // FullName of the NUnit test that was running the pending scenario (null if unknown), so a test-finished
+        // callback only ever cleans up its own test's scenario, never one that is still live.
+        static string s_PendingOwner;
 
         public static IEnumerator Run(PickleScenarioCase scenarioCase, string featureName, StepRegistry registry,
             ScenarioContainer container, HookRegistry hooks)
         {
-            RunPendingCleanup();
+            // A previous scenario abandoned without being disposed: finish it off here, where we can wait for frames.
+            var previous = TakePendingCleanup();
+            if (previous != null)
+            {
+                try
+                {
+                    while (previous.MoveNext())
+                        yield return previous.Current;
+                }
+                finally
+                {
+                    (previous as IDisposable)?.Dispose();
+                }
+            }
 
             var stepResults = new List<PickleStepResult>();
             Exception failure = null;
@@ -60,32 +86,50 @@ namespace HamerSoft.Pickle.Editor.Execution
                 });
             }
 
-            Action cleanup = null;
-            cleanup = () =>
+            // Finishes this scenario after it was abandoned: runs its after-hooks unless they already started (if
+            // they were cut off part-way they are not re-run), and records it as failed. Whoever drives this decides
+            // whether frames are waited for (Run of the next scenario) or not (dispose, test/run end callbacks).
+            IEnumerator Cleanup()
             {
-                if (ReferenceEquals(s_PendingCleanup, cleanup))
-                    s_PendingCleanup = null;
-                if (afterHooksStarted)
-                    return;
-                afterHooksStarted = true;
-
-                stepResults.Add(new PickleStepResult(AbandonedStepText, false,
-                    "The scenario was stopped before it finished; after-scenario hooks were run without waiting for frames."));
-                var afterFailures = new List<HookFailure>();
+                var finished = false;
                 try
                 {
-                    CoroutinePump.RunSynchronously(hooks.RunAfterScenario(container, afterFailures));
-                }
-                catch (Exception e)
-                {
-                    stepResults.Add(new PickleStepResult(AfterHookPrefix, false, CoroutinePump.Unwrap(e).Message));
-                }
+                    stepResults.Add(new PickleStepResult(AbandonedStepText, false,
+                        afterHooksStarted
+                            ? "The scenario was stopped while its after-scenario hooks were running."
+                            : "The scenario was stopped before it finished; its after-scenario hooks were run afterwards."));
+                    if (!afterHooksStarted)
+                    {
+                        afterHooksStarted = true;
+                        var afterFailures = new List<HookFailure>();
+                        var after = CoroutinePump.Pump(hooks.RunAfterScenario(container, afterFailures),
+                            e => stepResults.Add(new PickleStepResult(AfterHookPrefix, false, e.Message)));
+                        try
+                        {
+                            while (after.MoveNext())
+                                yield return after.Current;
+                        }
+                        finally
+                        {
+                            (after as IDisposable)?.Dispose();
+                            foreach (var f in afterFailures)
+                                stepResults.Add(new PickleStepResult(AfterHookPrefix + f.HookName, false, f.Exception.Message));
+                        }
+                    }
 
-                foreach (var f in afterFailures)
-                    stepResults.Add(new PickleStepResult(AfterHookPrefix + f.HookName, false, f.Exception.Message));
-                Record();
-            };
+                    finished = true;
+                }
+                finally
+                {
+                    if (!finished)
+                        stepResults.Add(new PickleStepResult(AfterHookPrefix, false, AfterHooksCutShortText));
+                    Record();
+                }
+            }
+
+            Func<IEnumerator> cleanup = Cleanup;
             s_PendingCleanup = cleanup;
+            s_PendingOwner = CurrentTestFullName();
 
             try
             {
@@ -152,10 +196,9 @@ namespace HamerSoft.Pickle.Editor.Execution
                     }
                 }
 
-                // Past this point the abandoned-scenario cleanup must not run the after-hooks a second time.
+                // Past this point the abandoned-scenario cleanup must not run the after-hooks a second time (it
+                // stays pending only to record the scenario, should it be abandoned during its after-hooks).
                 afterHooksStarted = true;
-                if (ReferenceEquals(s_PendingCleanup, cleanup))
-                    s_PendingCleanup = null;
 
                 var afterFailures = new List<HookFailure>();
                 var after = hooks.RunAfterScenario(container, afterFailures);
@@ -179,9 +222,16 @@ namespace HamerSoft.Pickle.Editor.Execution
             finally
             {
                 // Reached normally, or early when the enumerator is disposed mid-scenario: either way the
-                // after-hooks have run (or run now) and the result is recorded exactly once.
+                // after-hooks have run (or run now) and the result is recorded exactly once. Dispose cannot wait
+                // for frames, so the bounded synchronous pump is the only option on that path.
+                if (ReferenceEquals(s_PendingCleanup, cleanup))
+                {
+                    s_PendingCleanup = null;
+                    s_PendingOwner = null;
+                }
+
                 if (!afterHooksStarted)
-                    cleanup();
+                    RunBounded(Cleanup());
                 Record();
             }
 
@@ -193,14 +243,64 @@ namespace HamerSoft.Pickle.Editor.Execution
         }
 
         /// <summary>
-        /// Finishes off a scenario that was started but abandoned without being disposed: runs its after-scenario
-        /// hooks (synchronously) and records it as failed. Called automatically at the start of every scenario.
+        /// Finishes off a scenario that was started but abandoned without being disposed (e.g. a Unity test
+        /// timeout): runs its after-scenario hooks and records it as failed. A no-op when nothing is pending.
+        /// <para>This runs without waiting for frames, bounded by <see cref="CoroutinePump.MaxSynchronousIterations"/>
+        /// so an after-hook that waits on a later frame cannot hang the Editor (it is cut short and that is
+        /// recorded). Called from the Test Runner's test-finished and run-finished callbacks; the start of the next
+        /// scenario also finishes pending cleanup, but there it does wait for frames.</para>
         /// </summary>
         public static void RunPendingCleanup()
         {
+            var pending = TakePendingCleanup();
+            if (pending != null)
+                RunBounded(pending);
+        }
+
+        /// <summary>
+        /// Like <see cref="RunPendingCleanup"/>, but only when the pending scenario was started by the test named
+        /// <paramref name="testFullName"/> - so a test-finished notification can never cut short a scenario that
+        /// belongs to another (possibly still running) test.
+        /// </summary>
+        public static void RunPendingCleanupFor(string testFullName)
+        {
+            if (s_PendingCleanup == null || s_PendingOwner == null || s_PendingOwner != testFullName)
+                return;
+            RunPendingCleanup();
+        }
+
+        static IEnumerator TakePendingCleanup()
+        {
             var pending = s_PendingCleanup;
             s_PendingCleanup = null;
-            pending?.Invoke();
+            s_PendingOwner = null;
+            return pending?.Invoke();
+        }
+
+        static string CurrentTestFullName()
+        {
+            try
+            {
+                return NUnit.Framework.TestContext.CurrentContext?.Test?.FullName;
+            }
+            catch (Exception)
+            {
+                return null; // no NUnit test is running (e.g. Run driven by hand)
+            }
+        }
+
+        static void RunBounded(IEnumerator cleanupRoutine)
+        {
+            try
+            {
+                // Cleanup() records the scenario itself, including when it is cut short (disposed) by the bound.
+                CoroutinePump.RunSynchronously(cleanupRoutine);
+            }
+            catch (Exception)
+            {
+                // Cleanup() catches every user failure; anything else here is a Pickle bug and must not escape
+                // into a dispose or a Test Runner callback. The scenario was still recorded by Cleanup()'s finally.
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Reflection;
 
 namespace HamerSoft.Pickle.Editor.Execution
@@ -12,26 +13,36 @@ namespace HamerSoft.Pickle.Editor.Execution
     /// </summary>
     internal static class CoroutinePump
     {
+        /// <summary>Upper bound on <see cref="RunSynchronously"/> iterations before a routine is given up on.</summary>
+        public const int MaxSynchronousIterations = 10000;
+
         /// <summary>
-        /// Yields every value <paramref name="inner"/> produces until it finishes. If advancing it throws, the
-        /// (unwrapped) exception is handed to <paramref name="onFailure"/> and pumping stops; nothing propagates.
-        /// <paramref name="inner"/> is disposed when pumping ends for any reason, including the returned
-        /// enumerator itself being disposed early.
+        /// Yields every value <paramref name="inner"/> produces until it finishes. A yielded value that is itself an
+        /// <see cref="IEnumerator"/> (a nested coroutine, e.g. <c>yield return Helper();</c>) is not handed on: it
+        /// is pumped here, recursively, so a failure inside it is caught exactly like a failure in
+        /// <paramref name="inner"/> itself. If advancing any of them throws, the (unwrapped) exception is handed to
+        /// <paramref name="onFailure"/> and pumping stops; nothing propagates. Every enumerator started here is
+        /// disposed when pumping ends for any reason, including the returned enumerator itself being disposed early.
         /// </summary>
         public static IEnumerator Pump(IEnumerator inner, Action<Exception> onFailure)
         {
+            // Innermost enumerator on top. Flattened with an explicit stack rather than nested Pump calls so the
+            // dispose order (innermost first) and the single failure path stay obvious.
+            var stack = new Stack<IEnumerator>();
+            stack.Push(inner);
             try
             {
-                while (true)
+                while (stack.Count > 0)
                 {
+                    var top = stack.Peek();
                     bool moved;
                     object current = null;
                     Exception failure = null;
                     try
                     {
-                        moved = inner.MoveNext();
+                        moved = top.MoveNext();
                         if (moved)
-                            current = inner.Current;
+                            current = top.Current;
                     }
                     catch (Exception e)
                     {
@@ -46,26 +57,45 @@ namespace HamerSoft.Pickle.Editor.Execution
                     }
 
                     if (!moved)
-                        yield break;
+                    {
+                        (stack.Pop() as IDisposable)?.Dispose();
+                        continue;
+                    }
+
+                    if (current is IEnumerator nested)
+                    {
+                        stack.Push(nested);
+                        continue;
+                    }
 
                     yield return current;
                 }
             }
             finally
             {
-                (inner as IDisposable)?.Dispose();
+                while (stack.Count > 0)
+                    (stack.Pop() as IDisposable)?.Dispose();
             }
         }
 
         /// <summary>
-        /// Advances <paramref name="routine"/> to completion without waiting for frames, for cleanup paths that
-        /// cannot yield. Exceptions propagate (unwrapped). The routine is always disposed.
+        /// Advances <paramref name="routine"/> without waiting for frames, for cleanup paths that cannot yield back
+        /// to Unity's frame loop. Gives up after <paramref name="maxIterations"/> steps so a routine that waits on
+        /// something only a later frame can bring (e.g. <c>while (!done) yield return null;</c>) cannot hang the
+        /// Editor. Returns whether the routine finished. Exceptions propagate. The routine is always
+        /// disposed.
         /// </summary>
-        public static void RunSynchronously(IEnumerator routine)
+        public static bool RunSynchronously(IEnumerator routine, int maxIterations = MaxSynchronousIterations)
         {
             try
             {
-                while (routine.MoveNext()) { }
+                for (var i = 0; i < maxIterations; i++)
+                {
+                    if (!routine.MoveNext())
+                        return true;
+                }
+
+                return false;
             }
             finally
             {
