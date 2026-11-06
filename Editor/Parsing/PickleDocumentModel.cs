@@ -1,0 +1,85 @@
+using System.Collections.Generic;
+
+namespace HamerSoft.Pickle.Editor.Parsing
+{
+    /// <summary>
+    /// Pickle's own, minimal document model for a parsed Gherkin feature file.
+    /// This is a thin projection of the vendored Cucumber Gherkin parser's own AST
+    /// (see <see cref="GherkinDocumentLoader"/>) — Pickle never hand-rolls Gherkin
+    /// grammar parsing, it only reshapes the official parser's result into the
+    /// shape the rest of the package consumes.
+    /// </summary>
+    public sealed class PickleFeature
+    {
+        public string Name { get; }
+        public IReadOnlyList<PickleStep> Background { get; }
+        public IReadOnlyList<PickleScenario> Scenarios { get; }
+
+        public PickleFeature(string name, IReadOnlyList<PickleStep> background, IReadOnlyList<PickleScenario> scenarios)
+        {
+            Name = name;
+            Background = background;
+            Scenarios = scenarios;
+        }
+    }
+
+    public sealed class PickleScenario
+    {
+        public string Name { get; }
+        public IReadOnlyList<PickleStep> Steps { get; }
+        public IReadOnlyList<string> Tags { get; }
+
+        /// <summary>Null for a plain Scenario; set for a Scenario Outline's Examples table.</summary>
+        public PickleExamples Examples { get; }
+
+        public PickleScenario(string name, IReadOnlyList<PickleStep> steps, IReadOnlyList<string> tags, PickleExamples examples)
+        {
+            Name = name;
+            Steps = steps;
+            Tags = tags;
+            Examples = examples;
+        }
+    }
+
+    public sealed class PickleExamples
+    {
+        public IReadOnlyList<string> Columns { get; }
+        public IReadOnlyList<IReadOnlyDictionary<string, string>> Rows { get; }
+
+        public PickleExamples(IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyDictionary<string, string>> rows)
+        {
+            Columns = columns;
+            Rows = rows;
+        }
+    }
+
+    public sealed class PickleStep
+    {
+        public string Keyword { get; }
+        public string Text { get; }
+
+        /// <summary>Null when the step carries no data table argument.</summary>
+        public PickleDataTable Table { get; }
+
+        /// <summary>Null when the step carries no doc string argument.</summary>
+        public string DocString { get; }
+
+        public PickleStep(string keyword, string text, PickleDataTable table, string docString)
+        {
+            Keyword = keyword;
+            Text = text;
+            Table = table;
+            DocString = docString;
+        }
+    }
+
+    public sealed class PickleDataTable
+    {
+        public IReadOnlyList<IReadOnlyList<string>> Rows { get; }
+
+        public PickleDataTable(IReadOnlyList<IReadOnlyList<string>> rows)
+        {
+            Rows = rows;
+        }
+    }
+}
