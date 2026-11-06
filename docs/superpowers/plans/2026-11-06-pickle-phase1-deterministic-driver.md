@@ -219,13 +219,16 @@ git commit -m "feat: compile step patterns from Cucumber Expressions or raw rege
 ```csharp
 class FakeSteps
 {
-    [Given(@"the player has (\d+) gold")]
+    [Given(@"^the player has (\d+) gold$")]
     public void GivenGold(int amount) { }
+
+    [When(@"^the player jumps$")]
+    public void Jump() { }
 }
 
 class DuplicateFakeSteps
 {
-    [Given(@"the player has (\d+) gold")]
+    [Given(@"^the player has (\d+) gold$")]
     public void AlsoGivenGold(int amount) { }
 }
 
@@ -234,7 +237,7 @@ public void Match_FindsBindingByPattern()
 {
     var registry = new StepRegistry();
     registry.ScanAssembly(typeof(FakeSteps).Assembly);
-    var binding = registry.Match("the player has 5 gold");
+    var binding = registry.Match("the player jumps");
     Assert.AreEqual(typeof(FakeSteps), binding.DeclaringType);
 }
 
@@ -296,7 +299,7 @@ class FakeSteps
 public void Extract_ConvertsCapturedGroupToParameterType()
 {
     var binding = MakeBinding(@"the player has (\d+) gold", nameof(FakeSteps.GivenGold));
-    var args = ArgumentExtractor.Extract(binding, new PickleStep { Text = "the player has 7 gold" });
+    var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "the player has 7 gold", null, null));
     Assert.AreEqual(7, args[0]);
 }
 
@@ -304,8 +307,8 @@ public void Extract_ConvertsCapturedGroupToParameterType()
 public void Extract_AppendsDataTable_WhenStepHasOneAndMethodExpectsOne()
 {
     var binding = MakeBinding(@"a shop named (.*)", nameof(FakeSteps.GivenTable));
-    var table = new PickleDataTable { Rows = new[] { new[] { "item", "price" } } };
-    var args = ArgumentExtractor.Extract(binding, new PickleStep { Text = "a shop named Bob's", Table = table });
+    var table = new PickleDataTable(new[] { new[] { "item", "price" } });
+    var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "a shop named Bob's", table, null));
     Assert.AreSame(table, args[1]);
 }
 
@@ -314,9 +317,11 @@ public void Extract_ThrowsPickleStepArgumentMismatchException_OnCountMismatch()
 {
     var binding = MakeBinding(@"the player has (\d+) gold and (\d+) silver", nameof(FakeSteps.GivenOneArg));
     Assert.Throws<PickleStepArgumentMismatchException>(() =>
-        ArgumentExtractor.Extract(binding, new PickleStep { Text = "the player has 1 gold and 2 silver" }));
+        ArgumentExtractor.Extract(binding, new PickleStep("Given", "the player has 1 gold and 2 silver", null, null)));
 }
 ```
+
+`PickleStep`/`PickleDataTable` (Task 1) have no parameterless constructor or public setters — use their real constructors: `PickleStep(string keyword, string text, PickleDataTable table, string docString)`, `PickleDataTable(IReadOnlyList<IReadOnlyList<string>> rows)`. `MakeBinding(pattern, methodName)` is a test-local helper you write: build it with `new StepBinding(new Regex(pattern), typeof(FakeSteps).GetMethod(methodName))` — construct the `Regex` directly rather than via `StepPatternCompiler.Compile`, since these patterns (bare capture groups, no `^` anchor) are raw regex, not Cucumber Expressions, and `StepBinding`'s real constructor is `StepBinding(Regex pattern, MethodInfo method)` (`DeclaringType` is derived from `method.DeclaringType`, not a separate constructor argument).
 
 - [ ] **Step 2: Run tests, verify they fail**
 
@@ -477,7 +482,7 @@ git commit -m "feat: discover feature files and derive EditMode/PlayMode from as
 [Test]
 public void Build_PrependsBackgroundSteps()
 {
-    var feature = new PickleFeature { Background = new[] { Step("the game has started") }, Scenarios = new[] { PlainScenario } };
+    var feature = new PickleFeature("Feature", new[] { Step("the game has started") }, new[] { PlainScenario });
     var cases = ScenarioStepListBuilder.Build(feature, PlainScenario);
     Assert.AreEqual("the game has started", cases[0].Steps[0].Text);
 }
@@ -517,6 +522,25 @@ public void Build_ThrowsPickleOutlinePlaceholderException_WhenRowMissingAReferen
     Assert.Throws<PickleOutlinePlaceholderException>(() => ScenarioStepListBuilder.Build(EmptyFeature, scenario));
 }
 ```
+
+`PickleFeature`/`PickleScenario`/`PickleStep`/`PickleExamples` (Task 1) have no parameterless constructor or public setters — use their real constructors throughout. The brief's tests reference several helpers (`Step`, `PlainScenario`, `EmptyFeature`, `OutlineScenario`, `Row`) that are test-local and not otherwise specified; write them as:
+
+```csharp
+static PickleStep Step(string text) => new PickleStep("Given", text, null, null);
+static PickleFeature EmptyFeature => new PickleFeature("Feature", Array.Empty<PickleStep>(), Array.Empty<PickleScenario>());
+static PickleScenario PlainScenario => new PickleScenario("Plain scenario", new[] { Step("something happens") }, Array.Empty<string>(), null);
+static string[] Row(params string[] values) => values;
+
+static PickleScenario OutlineScenario(string stepText, string[] columns, string[][] rows)
+{
+    var exampleRows = rows.Select(row => (IReadOnlyDictionary<string, string>)columns
+        .Zip(row, (col, val) => new KeyValuePair<string, string>(col, val))
+        .ToDictionary(kv => kv.Key, kv => kv.Value)).ToList();
+    return new PickleScenario("Gold pickup", new[] { Step(stepText) }, Array.Empty<string>(), new PickleExamples(columns, exampleRows));
+}
+```
+
+(`Row` returns positional values; `OutlineScenario` zips them against `columns` to build each row's dictionary — this is why `Row("5")` paired with `columns: new[] { "other" }` in the last test produces a row keyed `"other"`, not `"amount"`, which is exactly what makes that test's referenced-but-missing-column scenario work.)
 
 - [ ] **Step 2: Run tests, verify they fail**
 
@@ -697,7 +721,7 @@ public void Run_ExecutesStepsInOrder_AndPumpsCoroutineSteps()
 {
     RecordingSteps.Calls.Clear();
     var registry = new StepRegistry(); registry.ScanAssembly(typeof(RecordingSteps).Assembly);
-    var scenarioCase = new PickleScenarioCase { TestName = "t", Steps = new[] { Step("step one"), Step("step two waits a frame") } };
+    var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one"), Step("step two waits a frame") });
 
     var e = Drive(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), new HookRegistry()));
     while (e.MoveNext()) { }
@@ -710,7 +734,7 @@ public void Run_RecordsEachStepResult_AndRethrowsOnFailure()
 {
     ReportAccumulator.Drain(); // clear
     var registry = new StepRegistry(); registry.ScanAssembly(typeof(RecordingSteps).Assembly);
-    var scenarioCase = new PickleScenarioCase { TestName = "t", Steps = new[] { Step("step one"), Step("step three fails") } };
+    var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one"), Step("step three fails") });
 
     Assert.Throws<AssertionException>(() =>
     {
@@ -723,6 +747,8 @@ public void Run_RecordsEachStepResult_AndRethrowsOnFailure()
     Assert.IsFalse(recorded.Steps[1].Passed);
 }
 ```
+
+`PickleScenarioCase` (Task 7) has no parameterless constructor or public setters — use its real constructor (`PickleScenarioCase(string testName, IReadOnlyList<PickleStep> steps)`) as shown above. `Step(text)` is a test-local helper, not otherwise specified — write it using Task 1's real `PickleStep` constructor: `static PickleStep Step(string text) => new PickleStep("Given", text, null, null);`.
 
 - [ ] **Step 2: Run tests, verify they fail**
 
@@ -779,6 +805,11 @@ public void Eventually_RetriesUntilInnerStepPasses()
     while (e.MoveNext()) clock.Now += 0.1f;
 
     Assert.AreEqual(3, FlakyThenPassingSteps.Attempts);
+}
+
+class AlwaysFailingSteps
+{
+    [Then(@"^always fails$")] public void Check() => throw new AssertionException("never passes");
 }
 
 [Test]
@@ -896,6 +927,24 @@ public void BuildFrom_GeneratedTestMethod_ReflectsAsReturningIEnumerator()
         Assert.AreEqual(typeof(IEnumerator), test.Method.ReturnType.Type);
     }
     finally { DeleteTempFeature(featurePath); }
+}
+```
+
+`WriteTempFeature`/`DeleteTempFeature` are test-local helpers, not otherwise specified; write them reusing Task 6's established assembly-folder-resolution pattern so the temp file lands where `FeatureFileLocator.FindFeatureFiles` will actually look:
+
+```csharp
+static string WriteTempFeature(Assembly assembly, string content)
+{
+    var asmdefPath = CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(assembly.GetName().Name);
+    var folder = Path.GetFullPath(Path.GetDirectoryName(asmdefPath));
+    var path = Path.Combine(folder, Guid.NewGuid() + ".feature");
+    File.WriteAllText(path, content);
+    return path;
+}
+
+static void DeleteTempFeature(string path)
+{
+    if (File.Exists(path)) File.Delete(path);
 }
 ```
 
