@@ -37,15 +37,17 @@ namespace HamerSoft.Pickle.Editor.Execution.BuiltInSteps
 
             while (true)
             {
-                // Let a missing/ambiguous step propagate immediately - that's a configuration error,
-                // not something retrying would ever fix.
+                // Let a missing/ambiguous step, or a DI-resolution failure (e.g. a circular dependency
+                // or a step class with no public constructor), propagate immediately - these are all
+                // configuration/wiring errors that retrying can never fix, since neither the registry
+                // nor the DI graph changes between frames.
                 var binding = m_Registry.Match(innerStepText);
                 var args = ArgumentExtractor.Extract(binding, new PickleStep("Then", innerStepText, null, null));
+                var instance = binding.Method.IsStatic ? null : m_Container.Resolve(binding.DeclaringType);
 
                 Exception failure = null;
                 try
                 {
-                    var instance = binding.Method.IsStatic ? null : m_Container.Resolve(binding.DeclaringType);
                     binding.Method.Invoke(instance, args);
                 }
                 catch (TargetInvocationException e)
