@@ -30,5 +30,19 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             Assert.Contains("before", FakeHooks.Calls);
             Assert.AreEqual(new[] { "before", "before-wait-start", "before-wait-end" }, FakeHooks.Calls);
         }
+
+        [Test]
+        public void RunBeforeScenario_RethrowsAHooksOwnException_NotAReflectionWrapper()
+        {
+            var registry = new HookRegistry();
+            registry.AddBeforeScenario(typeof(ExplicitHooks).GetMethod(nameof(ExplicitHooks.ThrowingBefore)));
+
+            var thrown = Assert.Throws<System.InvalidOperationException>(() =>
+            {
+                var e = registry.RunBeforeScenario(new ScenarioContainer());
+                while (e.MoveNext()) { }
+            });
+            Assert.AreEqual("before boom", thrown.Message);
+        }
     }
 }
