@@ -6,6 +6,14 @@ using NUnit.Framework;
 
 namespace HamerSoft.Pickle.Tests.Editor.Discovery
 {
+    class QuotedFixtureSteps
+    {
+        [Given("the quoted-fixture name is {string}")] public void Name(string name) { }
+        [Given("the quoted-fixture word is {word}")] public void Word(string word) { }
+        [Given("the quoted-fixture speed is {float}")] public void Speed(double speed) { }
+        [Given(@"^the quoted-fixture raw text is (.*)$")] public void Raw(string text) { }
+    }
+
     public class ArgumentExtractorTests
     {
         // Nested so it does not collide with FakeSteps in StepRegistryTests.cs (same namespace).
@@ -62,6 +70,43 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             var binding = MakeBinding(@"a shop named (.*)", nameof(FakeSteps.GivenTable));
             Assert.Throws<PickleStepArgumentMismatchException>(() =>
                 ArgumentExtractor.Extract(binding, new PickleStep("Given", "a shop named Bob's", null, null)));
+        }
+
+        [TestCase("the quoted-fixture name is \"Bob\"", "Bob")]
+        [TestCase("the quoted-fixture name is 'Bob'", "Bob")]
+        [TestCase("the quoted-fixture name is \"\"", "")]
+        [TestCase("the quoted-fixture name is \"say \\\"hi\\\"\"", "say \"hi\"")]
+        public void Extract_StringParameter_IsPassedWithoutItsQuotes(string stepText, string expected)
+        {
+            var args = ExtractViaRegistry(stepText);
+            Assert.AreEqual(expected, args[0]);
+        }
+
+        [Test]
+        public void Extract_WordParameter_IsPassedAsIs()
+        {
+            Assert.AreEqual("banana", ExtractViaRegistry("the quoted-fixture word is banana")[0]);
+        }
+
+        [Test]
+        public void Extract_FloatParameter_IsConvertedToDouble()
+        {
+            Assert.AreEqual(2.5d, ExtractViaRegistry("the quoted-fixture speed is 2.5")[0]);
+        }
+
+        [Test]
+        public void Extract_RawRegexCapture_KeepsQuotesItMatched()
+        {
+            // Only a Cucumber {string} capture is unquoted; a raw regex capture is exactly what the regex matched.
+            Assert.AreEqual("\"Bob\"", ExtractViaRegistry("the quoted-fixture raw text is \"Bob\"")[0]);
+        }
+
+        static object[] ExtractViaRegistry(string stepText)
+        {
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(QuotedFixtureSteps).Assembly);
+            var step = new PickleStep("Given", stepText, null, null);
+            return ArgumentExtractor.Extract(registry.Match(stepText), step);
         }
 
         [Test]

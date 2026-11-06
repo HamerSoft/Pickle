@@ -31,6 +31,55 @@ namespace HamerSoft.Pickle.Editor.Discovery
         }
     }
 
+    /// <summary>A step-definition method whose step attribute could not be read or whose pattern could not be compiled.</summary>
+    public readonly struct InvalidStepDefinition
+    {
+        public InvalidStepDefinition(MethodInfo method, string pattern, Exception error)
+        {
+            Method = method;
+            Pattern = pattern;
+            Error = error;
+        }
+
+        public MethodInfo Method { get; }
+
+        /// <summary>The offending pattern, or null if the attribute itself could not be read.</summary>
+        public string Pattern { get; }
+
+        public Exception Error { get; }
+
+        public override string ToString()
+        {
+            var pattern = Pattern != null ? $" [pattern \"{Pattern}\"]" : string.Empty;
+            return $"{Method.DeclaringType?.FullName}.{Method.Name}{pattern}: {Error.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Thrown when matching against a registry that contains step definitions whose patterns are invalid. Names
+    /// every broken definition (declaring type, method, pattern and the compiler's message).
+    /// </summary>
+    public class PickleInvalidStepDefinitionException : Exception
+    {
+        public IReadOnlyList<InvalidStepDefinition> InvalidDefinitions { get; }
+
+        public PickleInvalidStepDefinitionException(IReadOnlyList<InvalidStepDefinition> invalidDefinitions)
+            : base(BuildMessage(invalidDefinitions), invalidDefinitions.Count > 0 ? invalidDefinitions[0].Error : null)
+        {
+            InvalidDefinitions = invalidDefinitions;
+        }
+
+        private static string BuildMessage(IEnumerable<InvalidStepDefinition> invalidDefinitions)
+        {
+            var sb = new StringBuilder("One or more step definitions have an invalid pattern; fix them before any scenario can run:");
+            foreach (var definition in invalidDefinitions)
+            {
+                sb.Append("\n  - ").Append(definition);
+            }
+            return sb.ToString();
+        }
+    }
+
     /// <summary>
     /// Holds the step-definition bindings found by scanning assemblies for
     /// <see cref="StepAttribute"/>-decorated methods, and matches step text against them.
@@ -41,11 +90,19 @@ namespace HamerSoft.Pickle.Editor.Discovery
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
         private readonly List<StepBinding> _bindings = new List<StepBinding>();
+        private readonly List<InvalidStepDefinition> _invalid = new List<InvalidStepDefinition>();
         private readonly HashSet<Assembly> _scannedAssemblies = new HashSet<Assembly>();
+
+        /// <summary>Every binding registered so far.</summary>
+        public IReadOnlyList<StepBinding> Bindings => _bindings;
+
+        /// <summary>Every step definition found so far whose pattern could not be compiled.</summary>
+        public IReadOnlyList<InvalidStepDefinition> InvalidDefinitions => _invalid;
 
         /// <summary>
         /// Adds a binding for every <see cref="StepAttribute"/> method in the assembly.
-        /// Scanning the same assembly twice has no additional effect.
+        /// Scanning the same assembly twice has no additional effect. A method with a malformed pattern does not
+        /// abort the scan: it is recorded in <see cref="InvalidDefinitions"/> and the scan carries on.
         /// </summary>
         public void ScanAssembly(Assembly asm)
         {
@@ -56,12 +113,36 @@ namespace HamerSoft.Pickle.Editor.Discovery
 
             foreach (var type in asm.GetTypes())
             {
-                foreach (var method in type.GetMethods(MethodFlags))
+                ScanType(type);
+            }
+        }
+
+        /// <summary>Adds a binding for every <see cref="StepAttribute"/> method declared on <paramref name="type"/>.</summary>
+        public void ScanType(Type type)
+        {
+            foreach (var method in type.GetMethods(MethodFlags))
+            {
+                object[] attributes;
+                try
                 {
-                    var attributes = method.GetCustomAttributes(typeof(StepAttribute), inherit: false);
-                    foreach (StepAttribute attribute in attributes)
+                    attributes = method.GetCustomAttributes(typeof(StepAttribute), inherit: false);
+                }
+                catch (Exception e)
+                {
+                    _invalid.Add(new InvalidStepDefinition(method, null, Unwrap(e)));
+                    continue;
+                }
+
+                foreach (StepAttribute attribute in attributes)
+                {
+                    try
                     {
-                        _bindings.Add(new StepBinding(attribute.CompiledPattern, method));
+                        var compiled = attribute.Compiled;
+                        _bindings.Add(new StepBinding(compiled.Regex, method, compiled.ParameterTypeNames));
+                    }
+                    catch (Exception e)
+                    {
+                        _invalid.Add(new InvalidStepDefinition(method, attribute.Pattern, Unwrap(e)));
                     }
                 }
             }
@@ -69,11 +150,18 @@ namespace HamerSoft.Pickle.Editor.Discovery
 
         /// <summary>
         /// Returns the single binding whose pattern matches <paramref name="stepText"/>.
-        /// Throws <see cref="PickleMissingStepException"/> if none match, or
+        /// Throws <see cref="PickleInvalidStepDefinitionException"/> if any scanned step definition has a malformed
+        /// pattern (a broken pattern might be the one this step was meant to match, so no match can be trusted),
+        /// <see cref="PickleMissingStepException"/> if none match, or
         /// <see cref="PickleAmbiguousStepException"/> if more than one match.
         /// </summary>
         public StepBinding Match(string stepText)
         {
+            if (_invalid.Count > 0)
+            {
+                throw new PickleInvalidStepDefinitionException(_invalid.ToList());
+            }
+
             var matches = _bindings.Where(b => b.Pattern.IsMatch(stepText)).ToList();
 
             if (matches.Count == 0)
@@ -87,6 +175,13 @@ namespace HamerSoft.Pickle.Editor.Discovery
             }
 
             return matches[0];
+        }
+
+        private static Exception Unwrap(Exception e)
+        {
+            while ((e is TargetInvocationException || e is CustomAttributeFormatException) && e.InnerException != null)
+                e = e.InnerException;
+            return e;
         }
     }
 }

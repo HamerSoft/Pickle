@@ -34,7 +34,12 @@ namespace HamerSoft.Pickle.Editor.Discovery
             var captures = new List<string>();
             for (var i = 1; i < match.Groups.Count; i++)
             {
-                captures.Add(match.Groups[i].Value);
+                var value = match.Groups[i].Value;
+                if (IsStringParameter(binding, i - 1))
+                {
+                    value = Unquote(value);
+                }
+                captures.Add(value);
             }
 
             object trailing = null;
@@ -81,6 +86,35 @@ namespace HamerSoft.Pickle.Editor.Discovery
             }
 
             return args;
+        }
+
+        static bool IsStringParameter(StepBinding binding, int groupIndex)
+        {
+            var names = binding.ParameterTypeNames;
+            return names != null && groupIndex < names.Count && names[groupIndex] == "string";
+        }
+
+        /// <summary>
+        /// A Cucumber Expression <c>{string}</c> captures its surrounding quotes ("Bob" or 'Bob'); the step method
+        /// wants the text between them, with escaped quotes of the same kind unescaped - the same transform
+        /// Cucumber's own implementations apply. Only <c>{string}</c> captures are unquoted: a raw regex or
+        /// <c>{word}</c> capture keeps exactly the text it matched.
+        /// </summary>
+        internal static string Unquote(string raw)
+        {
+            if (raw.Length < 2)
+            {
+                return raw;
+            }
+
+            var quote = raw[0];
+            if ((quote != '"' && quote != '\'') || raw[raw.Length - 1] != quote)
+            {
+                return raw;
+            }
+
+            var inner = raw.Substring(1, raw.Length - 2);
+            return inner.Replace("\\" + quote, quote.ToString());
         }
 
         static object Convert(StepBinding binding, PickleStep step, string raw, Type target)

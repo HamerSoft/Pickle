@@ -6,9 +6,30 @@ using CucumberExpressions;
 
 namespace HamerSoft.Pickle.Editor.Parsing
 {
+    /// <summary>A compiled step pattern: its regex, plus the Cucumber Expression parameter type behind each capture group.</summary>
+    public readonly struct CompiledStepPattern
+    {
+        public CompiledStepPattern(Regex regex, IReadOnlyList<string> parameterTypeNames)
+        {
+            Regex = regex;
+            ParameterTypeNames = parameterTypeNames;
+        }
+
+        public Regex Regex { get; }
+
+        /// <summary>
+        /// For a Cucumber Expression, the parameter type name (<c>int</c>, <c>string</c>, ...) of each capture group, in
+        /// order. Null for a raw regex, whose groups carry no type information.
+        /// </summary>
+        public IReadOnlyList<string> ParameterTypeNames { get; }
+    }
+
     /// <summary>
     /// Compiles a step's pattern string into a <see cref="Regex"/>.
-    /// A pattern starting with '^' is treated as a raw regex and compiled as-is.
+    /// A pattern is treated as a raw regex when it starts with '^' or ends with '$' (the Cucumber/Reqnroll
+    /// convention), or - having no <c>{parameter}</c> - uses regex-only syntax such as <c>(\d+)</c> or <c>(.*)</c>
+    /// (the form the Pickle spec's own examples use). A raw regex is anchored at both ends if it is not already, so
+    /// it must match the whole step text exactly like a Cucumber Expression does.
     /// Any other pattern is treated as a Cucumber Expression (<c>{int}</c>, <c>{word}</c>,
     /// <c>{string}</c>, <c>{float}</c>, literal text) and compiled via the vendored
     /// Cucumber Expressions library (Plugins/CucumberExpressions.dll).
@@ -17,14 +38,50 @@ namespace HamerSoft.Pickle.Editor.Parsing
     {
         private static readonly IParameterTypeRegistry Registry = new BuiltInParameterTypeRegistry();
 
+        // A Cucumber Expression parameter, e.g. {int} or {} (anonymous). Escaped braces (\{) are literal text.
+        private static readonly Regex CucumberParameter = new Regex(@"(?<!\\)\{[^{}]*\}");
+
+        // Syntax that only means something in a regex and never appears in a sensible Cucumber Expression:
+        // character-class escapes (\d, \w, \s and negations), wildcards (.*, .+, .?) and (?...) group constructs.
+        // Deliberately narrow, so literal text such as brackets or pipes keeps meaning what it says.
+        private static readonly Regex RegexOnlySyntax = new Regex(@"\\[dDwWsS]|\.[*+?]|\(\?");
+
         public static Regex Compile(string pattern)
         {
-            if (pattern.StartsWith("^", StringComparison.Ordinal))
-            {
-                return new Regex(pattern);
-            }
+            return CompileStep(pattern).Regex;
+        }
 
-            return new CucumberExpression(pattern, Registry).Regex;
+        /// <summary>Compiles <paramref name="pattern"/>, keeping track of each capture group's parameter type.</summary>
+        public static CompiledStepPattern CompileStep(string pattern)
+        {
+            if (pattern == null)
+                throw new ArgumentNullException(nameof(pattern));
+
+            if (IsRawRegex(pattern))
+                return new CompiledStepPattern(new Regex(Anchor(pattern)), null);
+
+            var expression = new CucumberExpression(pattern, Registry);
+            var typeNames = expression.ParameterTypes.Select(t => t.Name).ToList();
+            return new CompiledStepPattern(expression.Regex, typeNames);
+        }
+
+        /// <summary>Whether <paramref name="pattern"/> is compiled as a raw regex rather than a Cucumber Expression.</summary>
+        public static bool IsRawRegex(string pattern)
+        {
+            if (pattern.StartsWith("^", StringComparison.Ordinal) || pattern.EndsWith("$", StringComparison.Ordinal))
+                return true;
+
+            return !CucumberParameter.IsMatch(pattern) && RegexOnlySyntax.IsMatch(pattern);
+        }
+
+        private static string Anchor(string pattern)
+        {
+            var anchored = pattern;
+            if (!anchored.StartsWith("^", StringComparison.Ordinal))
+                anchored = "^" + anchored;
+            if (!anchored.EndsWith("$", StringComparison.Ordinal))
+                anchored += "$";
+            return anchored;
         }
 
         /// <summary>
