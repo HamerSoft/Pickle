@@ -243,6 +243,18 @@ public class GherkinSuiteAttribute : Attribute, IFixtureBuilder
 }
 ```
 
+Unity's own coroutine-pumping (what `[UnityTest]` benefits from) is triggered
+purely by the **real reflected return type** of the test's backing method —
+`WorkItemFactory` checks `testMethod.Method.ReturnType.Type != typeof(IEnumerator)`
+and never looks at which attribute is present. So Pickle never needs
+`[UnityTest]` on anything; it just needs each dynamically-built `TestMethod`
+to point at one real, `IEnumerator`-returning backing method (via NUnit's own
+`NUnitTestCaseBuilder.BuildTestMethod`, the same helper `UnityTestAttribute`
+itself calls), with each scenario's data riding along as that `TestMethod`'s
+`Arguments` — the same mechanism a parameterized `[TestCaseSource]` test
+already uses. Built that way, Pickle's generated tests get Unity's real
+per-platform frame-pumping for free, with no reimplementation needed.
+
 Each generated test's body runs the scenario's steps in order:
 
 ```csharp
@@ -411,7 +423,9 @@ the design above; the builder should make them and note the choice:
   step method). No new design needed, just plumbing.
 - **Before/After hooks** (scenario, feature): standard capability,
   discovered the same way step bindings are (attribute + reflection),
-  run outside the per-step loop.
+  run outside the per-step loop. Follows the same `void`/`IEnumerator`
+  convention as steps — a hook that needs to load a scene or wait a
+  frame is exactly as plausible as a step that does.
 - **Optional assembly/asmdef-scoped step scanning**: a lever to restrict
   which assemblies are scanned for a given feature set, as a mitigation
   if two unrelated modules ever register colliding step patterns. Not
