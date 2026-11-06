@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using HamerSoft.Pickle.Editor.Discovery;
 using NUnit.Framework;
 using UnityEditor.Compilation;
@@ -33,6 +34,41 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             {
                 DeleteTempFeatureFile(tempFeaturePath);
             }
+        }
+
+        [Test]
+        public void FindFeatureFilesUnder_SortsOrdinally_AndStopsAtNestedAssemblyFolders()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "pickle_locator_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Touch(root, "b.feature");
+                Touch(root, "a.feature");
+                Touch(root, "B.feature");
+                Touch(root, "sub/c.feature");
+                Touch(root, "nested/Other.asmdef");
+                Touch(root, "nested/d.feature");
+                Touch(root, "referenced/Other.asmref");
+                Touch(root, "referenced/deeper/e.feature");
+                Touch(root, "notes.txt");
+
+                var found = FeatureFileLocator.FindFeatureFilesUnder(root)
+                    .Select(p => p.Substring(root.Length + 1).Replace('\\', '/'))
+                    .ToArray();
+
+                Assert.AreEqual(new[] { "B.feature", "a.feature", "b.feature", "sub/c.feature" }, found);
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            }
+        }
+
+        private static void Touch(string root, string relativePath)
+        {
+            var path = Path.Combine(root, relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, string.Empty);
         }
 
         private static string CreateTempFeatureFileUnder(Assembly assembly)

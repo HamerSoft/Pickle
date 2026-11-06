@@ -39,7 +39,9 @@ namespace HamerSoft.Pickle.Editor.Discovery
 
         /// <summary>
         /// Finds every <c>.feature</c> file under the folder that contains
-        /// <paramref name="assembly"/>'s <c>.asmdef</c>, searching recursively.
+        /// <paramref name="assembly"/>'s <c>.asmdef</c>, searching recursively but not into a sub-folder that
+        /// belongs to another assembly (see <see cref="FindFeatureFilesUnder"/>). Sorted by path (ordinal), so test
+        /// order and duplicate-name disambiguation are the same on every machine.
         /// </summary>
         public static IReadOnlyList<string> FindFeatureFiles(Assembly assembly)
         {
@@ -49,7 +51,39 @@ namespace HamerSoft.Pickle.Editor.Discovery
                 return Array.Empty<string>();
             }
 
-            return Directory.GetFiles(folder, "*.feature", SearchOption.AllDirectories);
+            return FindFeatureFilesUnder(folder);
+        }
+
+        /// <summary>
+        /// Finds every <c>.feature</c> file under <paramref name="rootFolder"/>, recursively, sorted by full path
+        /// (ordinal). Recursion stops at any sub-folder holding its own <c>.asmdef</c> or <c>.asmref</c>: that folder's
+        /// files belong to a different assembly, and would otherwise be built twice - once under each marker.
+        /// </summary>
+        public static IReadOnlyList<string> FindFeatureFilesUnder(string rootFolder)
+        {
+            var found = new List<string>();
+            Collect(rootFolder, found);
+            found.Sort(StringComparer.Ordinal);
+            return found;
+        }
+
+        private static void Collect(string folder, List<string> found)
+        {
+            found.AddRange(Directory.GetFiles(folder, "*.feature", SearchOption.TopDirectoryOnly));
+            foreach (var child in Directory.GetDirectories(folder))
+            {
+                if (IsAssemblyRoot(child))
+                {
+                    continue;
+                }
+                Collect(child, found);
+            }
+        }
+
+        private static bool IsAssemblyRoot(string folder)
+        {
+            return Directory.EnumerateFiles(folder, "*.asmdef", SearchOption.TopDirectoryOnly).Any()
+                   || Directory.EnumerateFiles(folder, "*.asmref", SearchOption.TopDirectoryOnly).Any();
         }
 
         private static string AssemblyFolder(Assembly assembly)
