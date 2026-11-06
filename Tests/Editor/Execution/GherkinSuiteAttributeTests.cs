@@ -1,0 +1,182 @@
+using System;
+using System.Collections;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using HamerSoft.Pickle.Editor.Execution;
+using NUnit.Framework;
+using NUnit.Framework.Interfaces;
+using NUnit.Framework.Internal;
+using UnityEditor.Compilation;
+using Assembly = System.Reflection.Assembly;
+
+namespace HamerSoft.Pickle.Tests.Editor.Execution
+{
+    // Abstract on purpose: NUnit's DefaultSuiteBuilder skips abstract (non-static) classes during real test
+    // discovery, so this marker is only ever built by these tests calling BuildFrom directly. A concrete marker
+    // here would make the real test run build suites for this assembly's own fixture .feature files (including the
+    // deliberately malformed one), which would show up as extra, failing tests.
+    [GherkinSuite] abstract class MarkerForTest { }
+
+    public class GherkinSuiteAttributeTests
+    {
+        [Test]
+        public void BuildFrom_ReturnsOneSuitePerFeatureFile_WithOneTestPerScenario()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: F\n  Scenario: One\n    Given step one\n  Scenario: Two\n    Given step one\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var suite = suites.Single(s => s.Name == "F");
+                Assert.AreEqual(2, suite.Tests.Count);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFrom_ProducesAFailingPlaceholderTest_ForAMalformedFeatureFile()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly, "not: valid gherkin {{{");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                Assert.IsTrue(suites.Any(s => s.Tests.Count == 1)); // one failing "parse error" test, not a thrown exception
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFrom_DisambiguatesTwoScenariosWithTheSameTitle_InOneFeature()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: F\n  Scenario: Same\n    Given step one\n  Scenario: Same\n    Given step one\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var names = suites.Single(s => s.Name == "F").Tests.Select(t => t.Name).ToList();
+                Assert.AreEqual(2, names.Distinct().Count());
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFrom_AddsEachTagAsAnNUnitCategory()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: F\n  @smoke\n  Scenario: One\n    Given step one\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var test = suites.Single(s => s.Name == "F").Tests.Single();
+                CollectionAssert.Contains(test.Properties["Category"], "smoke");
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFrom_GeneratedTestMethod_ReflectsAsReturningIEnumerator()
+        {
+            // This is the fact Unity's own WorkItemFactory keys off of to decide whether
+            // to pump a test across frames at all — see com.unity.test-framework's
+            // WorkItemFactory.Create, which checks testMethod.Method.ReturnType.Type,
+            // never any attribute. If this slips, every generated scenario test would
+            // run its body zero times and silently "pass".
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly, "Feature: F\n  Scenario: One\n    Given step one\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var test = (TestMethod)suites.Single(s => s.Name == "F").Tests.Single();
+                Assert.AreEqual(typeof(IEnumerator), test.Method.ReturnType.Type);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFrom_AddsFeatureTagsToEveryScenarioAsCategories()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "@slow\nFeature: F\n  @smoke\n  Scenario: One\n    Given step one\n  Scenario: Two\n    Given step one\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var tests = suites.Single(s => s.Name == "F").Tests;
+                CollectionAssert.AreEquivalent(new[] { "slow", "smoke" }, tests[0].Properties["Category"]);
+                CollectionAssert.AreEquivalent(new[] { "slow" }, tests[1].Properties["Category"]);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFrom_GeneratedTestMethod_IsRunnable_WithNoLeftoverExpectedResult()
+        {
+            // NUnit's builder marks a non-void test NotRunnable unless an expected result is declared during the
+            // build; the flag must then be cleared so the returned IEnumerator is never compared against it.
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly, "Feature: F\n  Scenario: One\n    Given step one\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var test = (TestMethod)suites.Single(s => s.Name == "F").Tests.Single();
+                Assert.AreEqual(RunState.Runnable, test.RunState, (string)test.Properties.Get(PropertyNames.SkipReason));
+                Assert.IsFalse(test.parms.HasExpectedResult);
+                Assert.AreEqual("One", test.Name);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFrom_GeneratedTestMethod_RunsTheScenarioSteps_WhenInvokedTheWayUnityInvokesIt()
+        {
+            // Same call Unity's TestEnumeratorWrapper makes: Method.MethodInfo.Invoke(fixture, parms.OriginalArguments).
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: F\n  Scenario: One\n    Given step one\n    When step two waits a frame\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var test = (TestMethod)suites.Single(s => s.Name == "F").Tests.Single();
+                RecordingSteps.Calls.Clear();
+
+                var enumerator = (IEnumerator)test.Method.MethodInfo.Invoke(null, test.parms.OriginalArguments);
+                var frames = 0;
+                while (enumerator.MoveNext()) frames++;
+
+                Assert.AreEqual(new[] { "one", "two-start", "two-end" }, RecordingSteps.Calls);
+                Assert.Greater(frames, 0);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFrom_ParseErrorPlaceholder_FailsWithTheParserMessage_WhenInvoked()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly, "not: valid gherkin {{{");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var suite = suites.Single(s => s.Name == Path.GetFileNameWithoutExtension(featurePath));
+                var test = (TestMethod)suite.Tests.Single();
+                Assert.AreEqual(RunState.Runnable, test.RunState);
+
+                var thrown = Assert.Throws<TargetInvocationException>(
+                    () => test.Method.MethodInfo.Invoke(null, test.parms.OriginalArguments));
+                Assert.IsInstanceOf<AssertionException>(thrown.InnerException);
+                StringAssert.Contains(featurePath, thrown.InnerException.Message);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        static string WriteTempFeature(Assembly assembly, string content)
+        {
+            var asmdefPath = CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(assembly.GetName().Name);
+            var folder = Path.GetFullPath(Path.GetDirectoryName(asmdefPath));
+            var path = Path.Combine(folder, Guid.NewGuid() + ".feature");
+            File.WriteAllText(path, content);
+            return path;
+        }
+
+        static void DeleteTempFeature(string path)
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+}

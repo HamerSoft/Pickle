@@ -36,7 +36,9 @@ namespace HamerSoft.Pickle.Editor.Parsing
 
             var scenarios = feature.Children.OfType<Scenario>().Select(MapScenario).ToList();
 
-            return new PickleFeature(feature.Name, backgroundSteps, scenarios);
+            var tags = feature.Tags.Select(tag => tag.Name).ToList();
+
+            return new PickleFeature(feature.Name, backgroundSteps, scenarios, tags);
         }
 
         private static PickleScenario MapScenario(Scenario scenario)

@@ -15,11 +15,16 @@ namespace HamerSoft.Pickle.Editor.Parsing
         public IReadOnlyList<PickleStep> Background { get; }
         public IReadOnlyList<PickleScenario> Scenarios { get; }
 
-        public PickleFeature(string name, IReadOnlyList<PickleStep> background, IReadOnlyList<PickleScenario> scenarios)
+        /// <summary>Tags written above the Feature keyword, as the parser reports them (including the leading '@').</summary>
+        public IReadOnlyList<string> Tags { get; }
+
+        public PickleFeature(string name, IReadOnlyList<PickleStep> background, IReadOnlyList<PickleScenario> scenarios,
+            IReadOnlyList<string> tags = null)
         {
             Name = name;
             Background = background;
             Scenarios = scenarios;
+            Tags = tags ?? new List<string>();
         }
     }
 
