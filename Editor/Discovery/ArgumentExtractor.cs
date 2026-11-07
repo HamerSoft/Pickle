@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using HamerSoft.Pickle.Editor.Parsing;
 
@@ -46,7 +45,7 @@ namespace HamerSoft.Pickle.Editor.Discovery
             var hasTrailing = false;
             if (parameters.Length == captures.Count + 1)
             {
-                var last = parameters[parameters.Length - 1].ParameterType;
+                var last = parameters[^1].ParameterType;
                 if (last == typeof(PickleDataTable))
                 {
                     hasTrailing = true;
