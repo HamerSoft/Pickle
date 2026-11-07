@@ -42,9 +42,6 @@ jobs:
           artifactsPath: ${{ matrix.testMode }}-artifacts
           checkName: ${{ matrix.testMode }} test results
           githubToken: ${{ secrets.GITHUB_TOKEN }}
-          # Off by default: game-ci's own docs flag code coverage as a source of unrelated
-          # Editor crashes on some Unity versions. Turn on later if coverage reports are wanted.
-          coverageEnabled: false
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -85,7 +82,6 @@ jobs:
           artifactsPath: sample-playmode-artifacts
           checkName: Sphere Demo sample results
           githubToken: ${{ secrets.GITHUB_TOKEN }}
-          coverageEnabled: false
 
       - uses: actions/upload-artifact@v4
         if: always()
