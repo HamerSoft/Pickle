@@ -13,12 +13,14 @@ namespace HamerSoft.Pickle.Samples.SphereDemo
         [Given("the scene is empty")]
         public void GivenTheSceneIsEmpty()
         {
+            Debug.Log("[Pickle:SphereDemo] Given the scene is empty");
             Assert.IsNull(Object.FindObjectOfType<SphereMarker>(), "Expected no sphere in a freshly loaded scene.");
         }
 
         [Given("a sphere is in the scene")]
         public void GivenASphereIsInTheScene()
         {
+            Debug.Log("[Pickle:SphereDemo] Given a sphere is in the scene");
             SphereFactory.Spawn(Vector3.zero);
         }
 
@@ -29,6 +31,7 @@ namespace HamerSoft.Pickle.Samples.SphereDemo
         [When("I hit the button")]
         public void WhenIHitTheButton()
         {
+            Debug.Log("[Pickle:SphereDemo] When I hit the button");
             var button = Object.FindObjectOfType<Button>();
             Assert.IsNotNull(button, "Expected exactly one Button in the sample scene.");
             ExecuteEvents.Execute(button.gameObject, new PointerEventData(EventSystem.current),
@@ -38,6 +41,7 @@ namespace HamerSoft.Pickle.Samples.SphereDemo
         [Then("a sphere spawns in the scene")]
         public void ThenASphereSpawnsInTheScene()
         {
+            Debug.Log("[Pickle:SphereDemo] Then a sphere spawns in the scene");
             Assert.IsNotNull(Object.FindObjectOfType<SphereMarker>(), "Expected a sphere to have spawned.");
         }
 
@@ -48,6 +52,7 @@ namespace HamerSoft.Pickle.Samples.SphereDemo
         [Then("the sphere rotates to {int} degrees over {float} seconds")]
         public IEnumerator ThenTheSphereRotatesToDegreesOverSeconds(int degrees, float seconds)
         {
+            Debug.Log($"[Pickle:SphereDemo] Then the sphere rotates to {degrees} degrees over {seconds} seconds - waiting...");
             var rotator = Object.FindObjectOfType<SphereRotator>();
             Assert.IsNotNull(rotator, "Expected a sphere with a SphereRotator in the scene.");
 
@@ -61,6 +66,7 @@ namespace HamerSoft.Pickle.Samples.SphereDemo
                 yield return null;
             }
 
+            Debug.Log($"[Pickle:SphereDemo] ...rotation finished after ~{elapsed:F2}s, final Y rotation = {rotator.CurrentYRotation:F1} degrees");
             Assert.IsFalse(rotator.IsRotating, "Expected the rotation to have finished.");
             Assert.AreEqual(degrees, rotator.CurrentYRotation, 0.5f,
                 "Expected the sphere to have rotated to the target angle.");

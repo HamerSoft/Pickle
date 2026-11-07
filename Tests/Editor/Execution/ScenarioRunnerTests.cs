@@ -7,6 +7,8 @@ using HamerSoft.Pickle.Editor.Execution;
 using HamerSoft.Pickle.Editor.Parsing;
 using HamerSoft.Pickle.Editor.Reporting;
 using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace HamerSoft.Pickle.Tests.Editor.Execution
 {
@@ -74,6 +76,13 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             ReportAccumulator.Drain();
             ExplicitHooks.Calls.Clear();
             RecordingSteps.Calls.Clear();
+            PickleDiagnostics.Enabled = false;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            PickleDiagnostics.Enabled = false;
         }
 
         static StepRegistry Registry()
@@ -361,6 +370,51 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             ReportAccumulator.Drain();
 
             StringAssert.Contains(nameof(RecordingSteps) + "." + nameof(RecordingSteps.Three), thrown.StackTrace);
+        }
+
+        // ---- diagnostic logging (PickleDiagnostics.Enabled) ----
+
+        [Test]
+        public void Run_WhenDiagnosticsAreDisabled_LogsNothing()
+        {
+            var registry = new StepRegistry(); registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") });
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), new HookRegistry()));
+
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void Run_WhenDiagnosticsAreEnabled_LogsScenarioStart_EachStep_AndScenarioFinish()
+        {
+            PickleDiagnostics.Enabled = true;
+            var registry = new StepRegistry(); registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            var scenarioCase = new PickleScenarioCase("my scenario", new[] { Step("step one"), Step("step two waits a frame") });
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), new HookRegistry()));
+
+            LogAssert.Expect(LogType.Log, "[Pickle] Scenario started: my scenario");
+            LogAssert.Expect(LogType.Log, "[Pickle] Step: step one");
+            LogAssert.Expect(LogType.Log, "[Pickle] Step: step two waits a frame");
+            LogAssert.Expect(LogType.Log, "[Pickle] Scenario finished: my scenario - Passed");
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void Run_WhenDiagnosticsAreEnabled_AndAStepFails_LogsScenarioFinishedAsFailed()
+        {
+            PickleDiagnostics.Enabled = true;
+            var registry = new StepRegistry(); registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            var scenarioCase = new PickleScenarioCase("my scenario", new[] { Step("step three fails") });
+
+            Assert.Throws<AssertionException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), new HookRegistry())));
+
+            LogAssert.Expect(LogType.Log, "[Pickle] Scenario started: my scenario");
+            LogAssert.Expect(LogType.Log, "[Pickle] Step: step three fails");
+            LogAssert.Expect(LogType.Log, "[Pickle] Scenario finished: my scenario - Failed");
+            LogAssert.NoUnexpectedReceived();
         }
     }
 }

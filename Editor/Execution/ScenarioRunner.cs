@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Reporting;
+using UnityEngine;
 
 namespace HamerSoft.Pickle.Editor.Execution
 {
@@ -68,6 +69,11 @@ namespace HamerSoft.Pickle.Editor.Execution
                 }
             }
 
+            if (PickleDiagnostics.Enabled)
+            {
+                Debug.Log($"[Pickle] Scenario started: {scenarioCase.TestName}");
+            }
+
             var stepResults = new List<PickleStepResult>();
             Exception failure = null;
             var afterHooksStarted = false;
@@ -78,12 +84,18 @@ namespace HamerSoft.Pickle.Editor.Execution
                 if (recorded)
                     return;
                 recorded = true;
-                ReportAccumulator.Record(new PickleScenarioResult
+                var result = new PickleScenarioResult
                 {
                     FeatureName = featureName,
                     ScenarioTestName = scenarioCase.TestName,
                     Steps = stepResults
-                });
+                };
+                ReportAccumulator.Record(result);
+
+                if (PickleDiagnostics.Enabled)
+                {
+                    Debug.Log($"[Pickle] Scenario finished: {scenarioCase.TestName} - {(result.Passed ? "Passed" : "Failed")}");
+                }
             }
 
             // Finishes this scenario after it was abandoned: runs its after-hooks unless they already started (if
@@ -155,6 +167,11 @@ namespace HamerSoft.Pickle.Editor.Execution
                 {
                     foreach (var step in scenarioCase.Steps)
                     {
+                        if (PickleDiagnostics.Enabled)
+                        {
+                            Debug.Log($"[Pickle] Step: {step.Text}");
+                        }
+
                         IEnumerator routine;
                         try
                         {
