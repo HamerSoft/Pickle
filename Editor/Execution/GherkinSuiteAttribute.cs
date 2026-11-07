@@ -1,0 +1,301 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using HamerSoft.Pickle.Editor.Discovery;
+using HamerSoft.Pickle.Editor.Execution.BuiltInSteps;
+using HamerSoft.Pickle.Editor.Parsing;
+using NUnit.Framework;
+using NUnit.Framework.Interfaces;
+using NUnit.Framework.Internal;
+using NUnit.Framework.Internal.Builders;
+
+namespace HamerSoft.Pickle.Editor.Execution
+{
+    /// <summary>
+    /// Put this on exactly one empty marker class per test assembly. NUnit hands the marker to
+    /// <see cref="BuildFrom"/>, which fans it out into one <see cref="TestSuite"/> per <c>.feature</c> file found
+    /// under that assembly's folder, each holding one test per scenario (one per Examples row for an outline).
+    /// </summary>
+    /// <remarks>
+    /// Every generated scenario test wraps the real, <see cref="IEnumerator"/>-returning
+    /// <see cref="PickleScenarioTestMethods.RunPickleScenario"/> method and is built through NUnit's own
+    /// <see cref="NUnitTestCaseBuilder"/>, the same way Unity's <c>UnityTestAttribute</c> builds a
+    /// <c>[UnityTest]</c>. Unity's <c>WorkItemFactory</c> decides whether to pump a test across frames by looking
+    /// at the reflected return type of the test's method, so this has to be a genuine method, not a synthetic one.
+    /// </remarks>
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
+    public sealed class GherkinSuiteAttribute : Attribute, IFixtureBuilder
+    {
+        internal const string ParseErrorTestName = "Feature file could not be parsed";
+        internal const string OutlineErrorSuffix = " (invalid Scenario Outline)";
+
+        static readonly MethodInfo RunScenarioMethod =
+            typeof(PickleScenarioTestMethods).GetMethod(nameof(PickleScenarioTestMethods.RunPickleScenario));
+
+        static readonly MethodInfo FailParseMethod =
+            typeof(PickleScenarioTestMethods).GetMethod(nameof(PickleScenarioTestMethods.FailWithParseError));
+
+        readonly NUnitTestCaseBuilder _builder = new NUnitTestCaseBuilder();
+
+        public IEnumerable<TestSuite> BuildFrom(ITypeInfo typeInfo)
+        {
+            var suites = new List<TestSuite>();
+            var usedSuiteNames = new HashSet<string>();
+
+            foreach (var path in FeatureFileLocator.FindFeatureFiles(typeInfo.Assembly))
+            {
+                PickleFeature feature;
+                try
+                {
+                    feature = GherkinDocumentLoader.Load(path);
+                }
+                catch (PickleParseException e)
+                {
+                    var name = UniqueName(Path.GetFileNameWithoutExtension(path), usedSuiteNames);
+                    suites.Add(BuildParseErrorSuite(typeInfo, name, e.Message));
+                    continue;
+                }
+
+                var suiteName = UniqueName(FeatureDisplayName(feature, path), usedSuiteNames);
+                suites.Add(BuildFeatureSuite(typeInfo, suiteName, feature));
+            }
+
+            return suites;
+        }
+
+        TestSuite BuildFeatureSuite(ITypeInfo markerType, string suiteName, PickleFeature feature)
+        {
+            var suite = CreateSuite(markerType, suiteName);
+            var run = new PickleFeatureRun(suite.Name, markerType.Assembly);
+            var usedTestNames = new HashSet<string>();
+
+            foreach (var scenario in feature.Scenarios)
+            {
+                // Feature tags apply to every scenario in the file, alongside the scenario's own.
+                var tags = feature.Tags.Concat(scenario.Tags).Select(StripTagPrefix).Distinct().ToList();
+
+                IReadOnlyList<PickleScenarioCase> cases;
+                try
+                {
+                    cases = ScenarioStepListBuilder.Build(feature, scenario);
+                }
+                catch (PickleOutlinePlaceholderException e)
+                {
+                    // One malformed outline (or a Background step with a stray <placeholder>) becomes one failing
+                    // test for that scenario; it must not escape BuildFrom and take every feature in the assembly
+                    // down with it.
+                    var errorName = UniqueName(scenario.Name + OutlineErrorSuffix, usedTestNames);
+                    var message = $"Scenario Outline \"{scenario.Name}\" in feature \"{suiteName}\" could not be expanded: {e.Message}";
+                    var errorTest = BuildFailingTest(markerType, suite, errorName, message);
+                    foreach (var tag in tags)
+                        errorTest.Properties.Add(PropertyNames.Category, tag);
+                    suite.Add(errorTest);
+                    continue;
+                }
+
+                foreach (var scenarioCase in cases)
+                {
+                    var testName = UniqueName(scenarioCase.TestName, usedTestNames);
+                    var test = BuildScenarioTest(markerType, suite, testName, run, scenarioCase);
+                    // An Examples block's own tags apply only to that block's rows.
+                    foreach (var tag in tags.Concat(scenarioCase.Tags.Select(StripTagPrefix)).Distinct())
+                        test.Properties.Add(PropertyNames.Category, tag);
+                    suite.Add(test);
+                }
+            }
+
+            return suite;
+        }
+
+        TestMethod BuildScenarioTest(ITypeInfo markerType, TestSuite suite, string testName, PickleFeatureRun run,
+            PickleScenarioCase scenarioCase)
+        {
+            // Mirrors UnityTestAttribute.CreateTestMethod + AdaptToUnityTestMethod: NUnit marks a non-void method
+            // NotRunnable unless an expected result is declared, so declare one for the build and clear the flag
+            // afterwards so the IEnumerator is never compared against it.
+            var parms = new TestCaseParameters(new object[] { run, scenarioCase })
+            {
+                ExpectedResult = new object(),
+                HasExpectedResult = true
+            };
+
+            var test = _builder.BuildTestMethod(WrapMethod(markerType, RunScenarioMethod), suite, parms);
+            if (test.parms != null)
+                test.parms.HasExpectedResult = false;
+
+            Rename(test, suite, testName);
+            return test;
+        }
+
+        TestSuite BuildParseErrorSuite(ITypeInfo markerType, string suiteName, string message)
+        {
+            var suite = CreateSuite(markerType, suiteName);
+            suite.Add(BuildFailingTest(markerType, suite, ParseErrorTestName, message));
+            return suite;
+        }
+
+        /// <summary>A runnable test that always fails with <paramref name="message"/>: the stand-in for input Pickle could not build.</summary>
+        TestMethod BuildFailingTest(ITypeInfo markerType, TestSuite suite, string testName, string message)
+        {
+            var parms = new TestCaseParameters(new object[] { message });
+            var test = _builder.BuildTestMethod(WrapMethod(markerType, FailParseMethod), suite, parms);
+            Rename(test, suite, testName);
+            return test;
+        }
+
+        static TestSuite CreateSuite(ITypeInfo markerType, string suiteName)
+        {
+            // The suite carries the marker's type info so Unity attributes the tests to the user's test assembly
+            // (assembly-name filters, test ids). NUnit constructs the marker as the fixture object; the backing
+            // methods are static, so they never need it.
+            return new TestFixture(markerType)
+            {
+                Name = suiteName,
+                FullName = markerType.FullName + "." + suiteName
+            };
+        }
+
+        static IMethodInfo WrapMethod(ITypeInfo markerType, MethodInfo method)
+        {
+            // MethodWrapper keeps the reported TypeInfo (the marker) separate from the real MethodInfo that gets
+            // invoked, so Method.ReturnType reflects the real method's return type.
+            return new MethodWrapper(markerType.Type, method);
+        }
+
+        static void Rename(Test test, Test suite, string name)
+        {
+            // Set after the build rather than through parms.TestName: NUnit treats a name containing '{' as a
+            // name-format pattern, which would mangle scenario titles that contain braces.
+            test.Name = name;
+            test.FullName = suite.FullName + "." + name;
+        }
+
+        static string FeatureDisplayName(PickleFeature feature, string path)
+        {
+            return string.IsNullOrWhiteSpace(feature.Name) ? Path.GetFileNameWithoutExtension(path) : feature.Name;
+        }
+
+        static string StripTagPrefix(string tag)
+        {
+            return tag.StartsWith("@") ? tag.Substring(1) : tag;
+        }
+
+        static string UniqueName(string name, ISet<string> usedNames)
+        {
+            var candidate = name;
+            for (var n = 2; usedNames.Contains(candidate); n++)
+                candidate = name + " #" + n;
+            usedNames.Add(candidate);
+            return candidate;
+        }
+    }
+
+    /// <summary>
+    /// Everything one feature file's scenario tests share: its name for reporting, and the step/hook registries
+    /// for the test assembly. The registries are built lazily on the first scenario run (so building the test tree
+    /// stays cheap) and then cached per assembly for the lifetime of the domain - every feature file of an assembly
+    /// shares one scan. Unity rebuilds the domain on every recompile, which is the natural invalidation point.
+    /// </summary>
+    public sealed class PickleFeatureRun
+    {
+        static readonly object CacheLock = new object();
+        static readonly Dictionary<Assembly, StepAndHookRegistries> Cache = new Dictionary<Assembly, StepAndHookRegistries>();
+
+        readonly Assembly _stepAssembly;
+        StepAndHookRegistries _registries;
+
+        public string FeatureName { get; }
+
+        public PickleFeatureRun(string featureName, Assembly stepAssembly)
+        {
+            FeatureName = featureName;
+            _stepAssembly = stepAssembly;
+        }
+
+        public StepRegistry Registry => Registries.Steps;
+
+        public HookRegistry Hooks => Registries.Hooks;
+
+        StepAndHookRegistries Registries
+        {
+            get
+            {
+                if (_registries == null)
+                    _registries = For(_stepAssembly);
+                return _registries;
+            }
+        }
+
+        /// <summary>
+        /// The assemblies whose step definitions and hooks a test assembly's scenarios can use: the test assembly
+        /// itself, plus Pickle's own assembly for the built-in steps (e.g. Eventually).
+        /// </summary>
+        internal static IReadOnlyList<Assembly> StepAssembliesFor(Assembly testAssembly)
+        {
+            var builtIns = typeof(EventuallySteps).Assembly;
+            return testAssembly == builtIns ? new[] { testAssembly } : new[] { testAssembly, builtIns };
+        }
+
+        static StepAndHookRegistries For(Assembly testAssembly)
+        {
+            lock (CacheLock)
+            {
+                if (Cache.TryGetValue(testAssembly, out var cached))
+                    return cached;
+
+                var registry = new StepRegistry();
+                var hooks = new HookRegistry();
+                foreach (var assembly in StepAssembliesFor(testAssembly))
+                {
+                    registry.ScanAssembly(assembly);
+                    hooks.ScanAssembly(assembly);
+                }
+
+                var built = new StepAndHookRegistries(registry, hooks);
+                Cache[testAssembly] = built;
+                return built;
+            }
+        }
+
+        sealed class StepAndHookRegistries
+        {
+            public readonly StepRegistry Steps;
+            public readonly HookRegistry Hooks;
+
+            public StepAndHookRegistries(StepRegistry steps, HookRegistry hooks)
+            {
+                Steps = steps;
+                Hooks = hooks;
+            }
+        }
+
+        public override string ToString() => FeatureName;
+    }
+
+    /// <summary>
+    /// The real methods the generated NUnit tests wrap. They are public because NUnit refuses to run a
+    /// non-public test method, and static because NUnit invokes them against the user's marker instance, not
+    /// an instance of this class.
+    /// </summary>
+    public static class PickleScenarioTestMethods
+    {
+        /// <summary>Runs one scenario case with a fresh, scenario-scoped <see cref="ScenarioContainer"/>.</summary>
+        public static IEnumerator RunPickleScenario(PickleFeatureRun feature, PickleScenarioCase scenarioCase)
+        {
+            var registry = feature.Registry;
+            var container = new ScenarioContainer();
+            container.Register(registry);
+            container.Register<IStepClock>(new UnityStepClock());
+            return ScenarioRunner.Run(scenarioCase, feature.FeatureName, registry, container, feature.Hooks);
+        }
+
+        /// <summary>Stands in for input Pickle could not turn into runnable scenarios (a feature file that failed to parse, an outline that could not be expanded).</summary>
+        public static void FailWithParseError(string message)
+        {
+            Assert.Fail(message);
+        }
+    }
+}

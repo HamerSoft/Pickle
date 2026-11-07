@@ -1,0 +1,90 @@
+name: Test
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+
+env:
+  UNITY_VERSION: 2022.3.16f1
+
+jobs:
+  test-package:
+    name: Test package (${{ matrix.testMode }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        testMode: [editmode, playmode]
+    steps:
+      # game-ci's package mode refuses to run against a project path that IS the repo root, so
+      # the package is checked out into a subdirectory instead of the workspace root.
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          path: package
+
+      - uses: game-ci/unity-test-runner@v4
+        id: tests
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: package
+          packageMode: true
+          # Package mode has no ProjectSettings/ProjectVersion.txt to read "auto" from, so this
+          # must be an explicit version - pinned to the one this package was developed and
+          # verified against this session.
+          unityVersion: ${{ env.UNITY_VERSION }}
+          testMode: ${{ matrix.testMode }}
+          artifactsPath: ${{ matrix.testMode }}-artifacts
+          checkName: ${{ matrix.testMode }} test results
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Test results (${{ matrix.testMode }})
+          path: ${{ steps.tests.outputs.artifactsPath }}
+
+  # Best-effort: Samples~ is invisible to Unity by design (the same reason it never ends up in a
+  # consumer's build), so the package job above never compiles or runs the Sphere Demo sample.
+  # This job makes the sample visible for itself only, by renaming the folder before Unity ever
+  # sees it - the same trick used to verify the sample manually during development. Kept separate
+  # and non-blocking (continue-on-error) since it is exercising a workaround, not the package
+  # itself; a real failure here is still worth looking at, just not a required check.
+  test-sample:
+    name: Test Sphere Demo sample (playmode) [best-effort]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          path: package
+
+      - name: Make the sample visible to Unity for this job only
+        run: mv package/Samples~ package/Samples
+
+      - uses: game-ci/unity-test-runner@v4
+        id: sample-tests
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: package
+          packageMode: true
+          unityVersion: ${{ env.UNITY_VERSION }}
+          testMode: playmode
+          artifactsPath: sample-playmode-artifacts
+          checkName: Sphere Demo sample results
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Sample test results (playmode)
+          path: ${{ steps.sample-tests.outputs.artifactsPath }}

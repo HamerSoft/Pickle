@@ -1,0 +1,149 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using HamerSoft.Pickle.Editor.Parsing;
+
+namespace HamerSoft.Pickle.Editor.Discovery
+{
+    /// <summary>Thrown when a matched step's captures or attachments cannot be bound to a step method's parameters.</summary>
+    public class PickleStepArgumentMismatchException : Exception
+    {
+        public PickleStepArgumentMismatchException(string message) : base(message) { }
+    }
+
+    /// <summary>Builds the argument list for invoking a step-definition method from an actual step.</summary>
+    public static class ArgumentExtractor
+    {
+        /// <summary>
+        /// Re-runs the binding's pattern against the step text, converts each capture group to the
+        /// matching parameter type, and appends a trailing <see cref="PickleDataTable"/> or docstring
+        /// <c>string</c> parameter when the method declares one.
+        /// </summary>
+        public static object[] Extract(StepBinding binding, PickleStep step)
+        {
+            var match = binding.Pattern.Match(step.Text);
+            if (!match.Success)
+            {
+                throw Mismatch(binding, step, "the pattern did not match the step text");
+            }
+
+            var parameters = binding.Method.GetParameters();
+            var captures = new List<string>();
+            for (var i = 1; i < match.Groups.Count; i++)
+            {
+                var group = match.Groups[i];
+                if (!group.Success)
+                {
+                    throw Mismatch(binding, step,
+                        $"capture group {i} did not participate in the match (likely an optional group in a raw regex pattern) - every capture must produce a value");
+                }
+
+                var value = group.Value;
+                if (IsStringParameter(binding, i - 1))
+                {
+                    value = Unquote(value);
+                }
+                captures.Add(value);
+            }
+
+            object trailing = null;
+            var hasTrailing = false;
+            if (parameters.Length == captures.Count + 1)
+            {
+                var last = parameters[^1].ParameterType;
+                if (last == typeof(PickleDataTable))
+                {
+                    hasTrailing = true;
+                    trailing = step.Table;
+                    if (step.Table == null)
+                    {
+                        throw Mismatch(binding, step, "the method expects a data table but the step has none");
+                    }
+                }
+                else if (last == typeof(string))
+                {
+                    hasTrailing = true;
+                    trailing = step.DocString;
+                    if (step.DocString == null)
+                    {
+                        throw Mismatch(binding, step, "the method expects a doc string but the step has none");
+                    }
+                }
+            }
+
+            var captureParameterCount = hasTrailing ? parameters.Length - 1 : parameters.Length;
+            if (captures.Count != captureParameterCount)
+            {
+                throw Mismatch(binding, step,
+                    $"the pattern captured {captures.Count} value(s) but the method declares {captureParameterCount} capture parameter(s)");
+            }
+
+            var args = new object[parameters.Length];
+            for (var i = 0; i < captureParameterCount; i++)
+            {
+                args[i] = Convert(binding, step, captures[i], parameters[i].ParameterType);
+            }
+
+            if (hasTrailing)
+            {
+                args[parameters.Length - 1] = trailing;
+            }
+
+            return args;
+        }
+
+        static bool IsStringParameter(StepBinding binding, int groupIndex)
+        {
+            var names = binding.ParameterTypeNames;
+            return names != null && groupIndex < names.Count && names[groupIndex] == "string";
+        }
+
+        /// <summary>
+        /// A Cucumber Expression <c>{string}</c> captures its surrounding quotes ("Bob" or 'Bob'); the step method
+        /// wants the text between them, with escaped quotes of the same kind unescaped - the same transform
+        /// Cucumber's own implementations apply. Only <c>{string}</c> captures are unquoted: a raw regex or
+        /// <c>{word}</c> capture keeps exactly the text it matched.
+        /// </summary>
+        internal static string Unquote(string raw)
+        {
+            if (raw.Length < 2)
+            {
+                return raw;
+            }
+
+            var quote = raw[0];
+            if ((quote != '"' && quote != '\'') || raw[raw.Length - 1] != quote)
+            {
+                return raw;
+            }
+
+            var inner = raw.Substring(1, raw.Length - 2);
+            return inner.Replace("\\" + quote, quote.ToString());
+        }
+
+        static object Convert(StepBinding binding, PickleStep step, string raw, Type target)
+        {
+            try
+            {
+                return System.Convert.ChangeType(raw, target, CultureInfo.InvariantCulture);
+            }
+            catch (Exception e) when (e is InvalidCastException || e is FormatException || e is OverflowException)
+            {
+                throw Mismatch(binding, step, $"could not convert captured value \"{raw}\" to {target.Name}");
+            }
+        }
+
+        static PickleStepArgumentMismatchException Mismatch(StepBinding binding, PickleStep step, string reason)
+        {
+            var expected = string.Join(", ", binding.Method.GetParameters().Select(p => p.ParameterType.Name));
+            var message = new StringBuilder()
+                .Append($"Cannot bind step \"{step.Text}\" to {binding.Method.DeclaringType?.Name}.{binding.Method.Name}(")
+                .Append(expected)
+                .Append($"): {reason}.")
+                .ToString();
+            return new PickleStepArgumentMismatchException(message);
+        }
+    }
+}

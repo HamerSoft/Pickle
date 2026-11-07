@@ -1,0 +1,420 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using HamerSoft.Pickle.Editor.Discovery;
+using HamerSoft.Pickle.Editor.Execution;
+using HamerSoft.Pickle.Editor.Parsing;
+using HamerSoft.Pickle.Editor.Reporting;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace HamerSoft.Pickle.Tests.Editor.Execution
+{
+    class RecordingSteps
+    {
+        public static List<string> Calls = new();
+        [Given(@"^step one$")] public void One() => Calls.Add("one");
+        [When(@"^step two waits a frame$")] public IEnumerator Two() { Calls.Add("two-start"); yield return null; Calls.Add("two-end"); }
+        [Then(@"^step three fails$")] public void Three() => throw new AssertionException("boom");
+
+        [When(@"^step four fails inside a nested coroutine$")]
+        public IEnumerator Four() { Calls.Add("four-start"); yield return Nested.Throwing("nested boom"); Calls.Add("four-end"); }
+
+        [When(@"^step five yields through nested coroutines$")]
+        public IEnumerator Five() { Calls.Add("five-start"); yield return Nested.Recording(Calls, "inner", Nested.Recording(Calls, "innermost", null)); Calls.Add("five-end"); }
+    }
+
+    static class Nested
+    {
+        /// <summary>A helper coroutine (the <c>yield return Helper();</c> idiom) that waits a frame, then throws.</summary>
+        public static IEnumerator Throwing(string message)
+        {
+            yield return null;
+            throw new InvalidOperationException(message);
+        }
+
+        /// <summary>Records entering/leaving, waits a frame, and optionally runs a further nested coroutine.</summary>
+        public static IEnumerator Recording(List<string> calls, string name, IEnumerator further)
+        {
+            calls.Add(name + "-start");
+            yield return null;
+            if (further != null)
+                yield return further;
+            calls.Add(name + "-end");
+        }
+    }
+
+    /// <summary>Hook methods registered explicitly (no attributes), so assembly scans never pick them up.</summary>
+    class ExplicitHooks
+    {
+        public static List<string> Calls = new();
+        public void ThrowingBefore() => throw new InvalidOperationException("before boom");
+        public void ThrowingAfter() => throw new InvalidOperationException("after boom");
+        public void RecordingAfter() => Calls.Add("after");
+        public IEnumerator NestedThrowingAfter() { yield return Nested.Throwing("after nested boom"); }
+        public IEnumerator SlowAfter() { Calls.Add("slow-start"); for (var i = 0; i < 3; i++) yield return null; Calls.Add("slow-end"); }
+        public IEnumerator NeverFinishingAfter() { Calls.Add("never-start"); while (true) yield return null; }
+
+        public static HookRegistry Registry(string before = null, params string[] after)
+        {
+            var hooks = new HookRegistry();
+            if (before != null) hooks.AddBeforeScenario(typeof(ExplicitHooks).GetMethod(before));
+            foreach (var name in after) hooks.AddAfterScenario(typeof(ExplicitHooks).GetMethod(name));
+            return hooks;
+        }
+    }
+
+    [TestFixture]
+    public class ScenarioRunnerTests
+    {
+        [SetUp]
+        public void SetUp()
+        {
+            ScenarioRunner.RunPendingCleanup();
+            ReportAccumulator.Drain();
+            ExplicitHooks.Calls.Clear();
+            RecordingSteps.Calls.Clear();
+            PickleDiagnostics.Enabled = false;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            PickleDiagnostics.Enabled = false;
+        }
+
+        static StepRegistry Registry()
+        {
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            return registry;
+        }
+
+        static void RunToEnd(IEnumerator e) { while (e.MoveNext()) { } }
+
+        /// <summary>
+        /// Drives a scenario the way Unity's test runner would, and fails if Pickle ever hands a nested coroutine
+        /// back to it (Unity would run that outside Pickle's error handling and abandon the scenario on a throw).
+        /// </summary>
+        static void RunToEndAsUnity(IEnumerator e)
+        {
+            while (e.MoveNext())
+            {
+                if (e.Current is IEnumerator)
+                    throw new Exception("Pickle yielded a nested coroutine to the test runner");
+            }
+        }
+
+        // ---- I-1: nested coroutines are pumped by Pickle itself ----
+
+        [Test]
+        public void Run_WhenANestedCoroutineInAStepThrows_RecordsTheRealFailure_AndRunsThisScenariosAfterHooks()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step four fails inside a nested coroutine"), Step("step one") });
+            var hooks = ExplicitHooks.Registry(null, nameof(ExplicitHooks.RecordingAfter));
+
+            var thrown = Assert.Throws<InvalidOperationException>(() =>
+                RunToEndAsUnity(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks)));
+
+            Assert.AreEqual("nested boom", thrown.Message);
+            Assert.AreEqual(new[] { "after" }, ExplicitHooks.Calls, "after-hooks ran as part of this scenario");
+            Assert.AreEqual(new[] { "four-start" }, RecordingSteps.Calls);
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.IsFalse(recorded.Passed);
+            Assert.AreEqual(1, recorded.Steps.Count);
+            Assert.AreEqual("step four fails inside a nested coroutine", recorded.Steps[0].StepText);
+            Assert.AreEqual("nested boom", recorded.Steps[0].FailureMessage);
+            Assert.IsFalse(recorded.Steps.Any(s => s.StepText == ScenarioRunner.AbandonedStepText));
+        }
+
+        [Test]
+        public void Run_PumpsNestedCoroutinesInOrder_AtAnyDepth()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step five yields through nested coroutines"), Step("step one") });
+
+            RunToEndAsUnity(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), new HookRegistry()));
+
+            Assert.AreEqual(new[] { "five-start", "inner-start", "innermost-start", "innermost-end", "inner-end", "five-end", "one" },
+                RecordingSteps.Calls);
+            Assert.IsTrue(ReportAccumulator.Drain().Single().Passed);
+        }
+
+        [Test]
+        public void Run_WhenANestedCoroutineInAnAfterHookThrows_RecordsIt_AndStillRunsTheOtherAfterHooks()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") });
+            var hooks = ExplicitHooks.Registry(null, nameof(ExplicitHooks.NestedThrowingAfter), nameof(ExplicitHooks.RecordingAfter));
+
+            var thrown = Assert.Throws<InvalidOperationException>(() =>
+                RunToEndAsUnity(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks)));
+
+            Assert.AreEqual("after nested boom", thrown.Message);
+            Assert.AreEqual(new[] { "after" }, ExplicitHooks.Calls);
+            var recorded = ReportAccumulator.Drain().Single();
+            StringAssert.StartsWith("[AfterScenario] ExplicitHooks.NestedThrowingAfter", recorded.Steps[1].StepText);
+            Assert.AreEqual("after nested boom", recorded.Steps[1].FailureMessage);
+        }
+
+        // ---- I-2: pending cleanup of an abandoned (never disposed) scenario ----
+
+        static IEnumerator StartAndAbandon(HookRegistry hooks, string name = "abandoned")
+        {
+            var abandoned = ScenarioRunner.Run(new PickleScenarioCase(name, new[] { Step("step two waits a frame") }),
+                "F", Registry(), new ScenarioContainer(), hooks);
+            Assert.IsTrue(abandoned.MoveNext()); // suspended mid-step; never resumed nor disposed (like a timeout)
+            return abandoned;
+        }
+
+        [Test]
+        public void RunPendingCleanup_RunsTheAbandonedScenariosAfterHooks_AndRecordsIt_ThenIsANoOp()
+        {
+            StartAndAbandon(ExplicitHooks.Registry(null, nameof(ExplicitHooks.RecordingAfter)));
+            CollectionAssert.IsEmpty(ReportAccumulator.Drain());
+
+            ScenarioRunner.RunPendingCleanup();
+
+            Assert.AreEqual(new[] { "after" }, ExplicitHooks.Calls);
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.AreEqual("abandoned", recorded.ScenarioTestName);
+            Assert.IsFalse(recorded.Passed);
+            Assert.IsTrue(recorded.Steps.Any(s => s.StepText == ScenarioRunner.AbandonedStepText));
+
+            ScenarioRunner.RunPendingCleanup();
+            Assert.AreEqual(new[] { "after" }, ExplicitHooks.Calls, "nothing pending any more: no-op");
+            CollectionAssert.IsEmpty(ReportAccumulator.Drain());
+        }
+
+        [Test]
+        public void RunPendingCleanupFor_OnlyCleansUpTheScenarioOfTheNamedTest()
+        {
+            StartAndAbandon(ExplicitHooks.Registry(null, nameof(ExplicitHooks.RecordingAfter)));
+
+            ScenarioRunner.RunPendingCleanupFor("Some.Other.Test");
+            CollectionAssert.IsEmpty(ExplicitHooks.Calls, "another test's notification must not touch this scenario");
+
+            ScenarioRunner.RunPendingCleanupFor(TestContext.CurrentContext.Test.FullName);
+            Assert.AreEqual(new[] { "after" }, ExplicitHooks.Calls);
+            Assert.AreEqual("abandoned", ReportAccumulator.Drain().Single().ScenarioTestName);
+        }
+
+        [Test]
+        public void RunPendingCleanup_WithAnAfterHookThatNeverFinishes_GivesUp_AndRecordsThatItWasCutShort()
+        {
+            StartAndAbandon(ExplicitHooks.Registry(null, nameof(ExplicitHooks.NeverFinishingAfter), nameof(ExplicitHooks.RecordingAfter)));
+
+            ScenarioRunner.RunPendingCleanup(); // must return rather than spin forever
+
+            Assert.AreEqual(new[] { "never-start" }, ExplicitHooks.Calls);
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.IsFalse(recorded.Passed);
+            Assert.IsTrue(recorded.Steps.Any(s => s.FailureMessage == ScenarioRunner.AfterHooksCutShortText));
+        }
+
+        [Test]
+        public void Run_FinishesAPendingCleanupAcrossFrames_BeforeItsOwnSteps()
+        {
+            StartAndAbandon(ExplicitHooks.Registry(null, nameof(ExplicitHooks.SlowAfter)));
+            RecordingSteps.Calls.Clear();
+
+            var next = ScenarioRunner.Run(new PickleScenarioCase("next", new[] { Step("step one") }),
+                "F", Registry(), new ScenarioContainer(), new HookRegistry());
+            Assert.IsTrue(next.MoveNext());
+            Assert.AreEqual(new[] { "slow-start" }, ExplicitHooks.Calls, "the multi-frame after-hook yields frames instead of spinning");
+            CollectionAssert.IsEmpty(RecordingSteps.Calls);
+
+            RunToEnd(next);
+
+            Assert.AreEqual(new[] { "slow-start", "slow-end" }, ExplicitHooks.Calls);
+            Assert.AreEqual(new[] { "one" }, RecordingSteps.Calls);
+            var recorded = ReportAccumulator.Drain();
+            Assert.AreEqual(new[] { "abandoned", "next" }, recorded.Select(r => r.ScenarioTestName).ToArray());
+            Assert.IsFalse(recorded[0].Passed);
+            Assert.IsTrue(recorded[1].Passed);
+        }
+
+        [Test]
+        public void Run_WhenABeforeHookThrows_RecordsTheScenarioAsFailed_SkipsTheSteps_AndStillRunsAfterHooks()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") });
+            var hooks = ExplicitHooks.Registry(nameof(ExplicitHooks.ThrowingBefore), nameof(ExplicitHooks.RecordingAfter));
+
+            var thrown = Assert.Throws<InvalidOperationException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks)));
+
+            Assert.AreEqual("before boom", thrown.Message);
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.IsFalse(recorded.Passed);
+            StringAssert.StartsWith("[BeforeScenario] ExplicitHooks.ThrowingBefore", recorded.Steps[0].StepText);
+            Assert.AreEqual(new[] { "after" }, ExplicitHooks.Calls);
+            CollectionAssert.IsEmpty(RecordingSteps.Calls);
+        }
+
+        [Test]
+        public void Run_WhenAnAfterHookThrowsAfterAStepFailed_TheStepFailureIsWhatSurfaces_AndBothAreRecorded()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step three fails") });
+            var hooks = ExplicitHooks.Registry(null, nameof(ExplicitHooks.ThrowingAfter), nameof(ExplicitHooks.RecordingAfter));
+
+            var thrown = Assert.Throws<AssertionException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks)));
+
+            Assert.AreEqual("boom", thrown.Message);
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.AreEqual("step three fails", recorded.Steps[0].StepText);
+            Assert.IsFalse(recorded.Steps[0].Passed);
+            StringAssert.StartsWith("[AfterScenario] ExplicitHooks.ThrowingAfter", recorded.Steps[1].StepText);
+            Assert.AreEqual("after boom", recorded.Steps[1].FailureMessage);
+            Assert.AreEqual(new[] { "after" }, ExplicitHooks.Calls, "a failing after-hook must not stop later after-hooks");
+        }
+
+        [Test]
+        public void Run_WhenOnlyAnAfterHookThrows_ThatFailureSurfaces()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") });
+            var hooks = ExplicitHooks.Registry(null, nameof(ExplicitHooks.ThrowingAfter));
+
+            Assert.Throws<InvalidOperationException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks)));
+
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.IsTrue(recorded.Steps[0].Passed);
+            Assert.IsFalse(recorded.Passed);
+        }
+
+        [Test]
+        public void Run_DisposedMidScenario_RunsAfterHooks_AndRecordsTheScenarioAsAbandoned()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step two waits a frame"), Step("step one") });
+            var hooks = ExplicitHooks.Registry(null, nameof(ExplicitHooks.RecordingAfter));
+
+            var e = ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks);
+            Assert.IsTrue(e.MoveNext()); // suspended inside "step two waits a frame"
+            ((IDisposable)e).Dispose();
+
+            Assert.AreEqual(new[] { "after" }, ExplicitHooks.Calls);
+            Assert.AreEqual(new[] { "two-start" }, RecordingSteps.Calls);
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.IsFalse(recorded.Passed);
+            Assert.IsTrue(recorded.Steps.Any(s => s.StepText == ScenarioRunner.AbandonedStepText));
+        }
+
+        [Test]
+        public void Run_AbandonedWithoutDispose_IsCleanedUpBeforeTheNextScenarioStarts()
+        {
+            // Unity's test runner does not dispose a timed-out test's enumerator, so the next scenario has to do it.
+            var hooks = ExplicitHooks.Registry(null, nameof(ExplicitHooks.RecordingAfter));
+            var abandoned = ScenarioRunner.Run(new PickleScenarioCase("abandoned", new[] { Step("step two waits a frame") }),
+                "F", Registry(), new ScenarioContainer(), hooks);
+            Assert.IsTrue(abandoned.MoveNext());
+
+            var next = ScenarioRunner.Run(new PickleScenarioCase("next", new[] { Step("step one") }),
+                "F", Registry(), new ScenarioContainer(), new HookRegistry());
+            RunToEnd(next);
+
+            Assert.AreEqual(new[] { "after" }, ExplicitHooks.Calls, "the abandoned scenario's after-hooks ran before the next one");
+            var recorded = ReportAccumulator.Drain();
+            Assert.AreEqual(new[] { "abandoned", "next" }, recorded.Select(r => r.ScenarioTestName).ToArray());
+            Assert.IsFalse(recorded[0].Passed);
+            Assert.IsTrue(recorded[1].Passed);
+        }
+
+        static PickleStep Step(string text) => new PickleStep("Given", text, null, null);
+
+        static IEnumerator Drive(IEnumerator e) { while (e.MoveNext()) yield return e.Current; }
+
+        [Test]
+        public void Run_ExecutesStepsInOrder_AndPumpsCoroutineSteps()
+        {
+            RecordingSteps.Calls.Clear();
+            var registry = new StepRegistry(); registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one"), Step("step two waits a frame") });
+
+            var e = Drive(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), new HookRegistry()));
+            while (e.MoveNext()) { }
+
+            Assert.AreEqual(new[] { "one", "two-start", "two-end" }, RecordingSteps.Calls);
+        }
+
+        [Test]
+        public void Run_RecordsEachStepResult_AndRethrowsOnFailure()
+        {
+            ReportAccumulator.Drain(); // clear
+            var registry = new StepRegistry(); registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one"), Step("step three fails") });
+
+            Assert.Throws<AssertionException>(() =>
+            {
+                var e = ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), new HookRegistry());
+                while (e.MoveNext()) { }
+            });
+
+            var recorded = ReportAccumulator.Drain()[0];
+            Assert.IsTrue(recorded.Steps[0].Passed);
+            Assert.IsFalse(recorded.Steps[1].Passed);
+        }
+
+        [Test]
+        public void Run_RethrownStepFailure_KeepsTheStepMethodsOwnStackTrace()
+        {
+            ReportAccumulator.Drain();
+            var registry = new StepRegistry(); registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step three fails") });
+
+            var thrown = Assert.Throws<AssertionException>(() =>
+            {
+                var e = ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), new HookRegistry());
+                while (e.MoveNext()) { }
+            });
+            ReportAccumulator.Drain();
+
+            StringAssert.Contains(nameof(RecordingSteps) + "." + nameof(RecordingSteps.Three), thrown.StackTrace);
+        }
+
+        // ---- diagnostic logging (PickleDiagnostics.Enabled) ----
+
+        [Test]
+        public void Run_WhenDiagnosticsAreDisabled_LogsNothing()
+        {
+            var registry = new StepRegistry(); registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") });
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), new HookRegistry()));
+
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void Run_WhenDiagnosticsAreEnabled_LogsScenarioStart_EachStep_AndScenarioFinish()
+        {
+            PickleDiagnostics.Enabled = true;
+            var registry = new StepRegistry(); registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            var scenarioCase = new PickleScenarioCase("my scenario", new[] { Step("step one"), Step("step two waits a frame") });
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), new HookRegistry()));
+
+            LogAssert.Expect(LogType.Log, "[Pickle] Scenario started: my scenario");
+            LogAssert.Expect(LogType.Log, "[Pickle] Step: step one");
+            LogAssert.Expect(LogType.Log, "[Pickle] Step: step two waits a frame");
+            LogAssert.Expect(LogType.Log, "[Pickle] Scenario finished: my scenario - Passed");
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void Run_WhenDiagnosticsAreEnabled_AndAStepFails_LogsScenarioFinishedAsFailed()
+        {
+            PickleDiagnostics.Enabled = true;
+            var registry = new StepRegistry(); registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            var scenarioCase = new PickleScenarioCase("my scenario", new[] { Step("step three fails") });
+
+            Assert.Throws<AssertionException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), new HookRegistry())));
+
+            LogAssert.Expect(LogType.Log, "[Pickle] Scenario started: my scenario");
+            LogAssert.Expect(LogType.Log, "[Pickle] Step: step three fails");
+            LogAssert.Expect(LogType.Log, "[Pickle] Scenario finished: my scenario - Failed");
+            LogAssert.NoUnexpectedReceived();
+        }
+    }
+}
