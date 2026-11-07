@@ -1,0 +1,9 @@
+name: backlog
+default_column: todo
+columns:
+    - name: To Do
+      dir: todo
+    - name: In Progress
+      dir: in-progress
+    - name: Done
+      dir: done
