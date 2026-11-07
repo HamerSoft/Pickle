@@ -19,13 +19,16 @@ against the current code). Only the discovery/orchestration layer
 it currently delegates entirely to NUnit/Unity Test Runner for test discovery and execution.
 
 **The idea:** a runtime driver that replaces that orchestration layer in an actual built
-Player - loading `.feature` content dynamically (StreamingAssets, a web request, or any other
-runtime source) and running it through the *same* core engine, driven by a `MonoBehaviour`'s
-`StartCoroutine` instead of NUnit's `WorkItemFactory`.
+Player - picking up `.feature` content dynamically (through some API, startup args, or
+whatever loading mechanism fits - unspecified on purpose, see Open Questions) and running it
+through the *same* core engine, driven by a `MonoBehaviour`'s `StartCoroutine` instead of
+NUnit's `WorkItemFactory`.
 
-**Scope (as understood - confirm before starting):** this is about dynamically supplying new
-*scenarios* (plain `.feature` text) that exercise step definitions already compiled into the
-build - not injecting new C# step *logic* at runtime. That distinction is what makes this
+**Scope (confirmed by Ruben):** Unity does not allow dynamic code injection at runtime (no
+loading new assemblies via asset bundles or otherwise - this is the actual constraint driving
+the whole idea, not an incidental detail). The way around that limitation is to only ever
+inject Gherkin *specification* files - plain data - that exercise step definitions already
+compiled into the build. Never new C# step logic. That distinction is what makes this
 tractable even under IL2CPP:
 
 - New `.feature` text flowing into `MethodInfo.Invoke` on already-compiled methods is just
@@ -36,8 +39,9 @@ tractable even under IL2CPP:
   concern if sourced from the network. Out of scope here unless Ruben says otherwise.
 
 **What a runtime driver needs that NUnit currently provides:**
-- Finding `.feature` content without `CompilationPipeline` (Editor-only) - e.g. a configured
-  StreamingAssets path, a `UnityWebRequest`, `Resources`, or any pluggable source.
+- Finding `.feature` content without `CompilationPipeline` (Editor-only) - pluggable by
+  design: a configured StreamingAssets path, a `UnityWebRequest`, `Resources`, a command-line
+  startup arg, some custom API call, or anything else. Not prescribed to one mechanism.
 - Finding step/hook methods without `Assembly.GetTypes()` over `CompilationPipeline`-known
   test assemblies - a Player has no notion of "test assemblies" at all, so this needs an
   explicit, user-configured list of assemblies to scan (or a runtime-safe discovery
@@ -61,8 +65,9 @@ but this card is just the driver, not the agent integration.
 
 ## Open Questions
 
-- Confirm scope: new scenarios against existing compiled steps only, or does "brand new
-  tests" also mean new step logic? Changes feasibility completely (see Behaviour).
+- What's the actual loading mechanism for the `.feature` content - an API call, a startup
+  arg, StreamingAssets, a web request, something else? Deliberately left open; needs a
+  decision (or a pluggable abstraction covering more than one) before implementation.
 - Where should step/hook assemblies to scan be configured for a runtime driver, given there's
   no `CompilationPipeline` to ask in a Player?
 - What's the reporting sink in a real deployment - local log file, on-screen overlay, a
