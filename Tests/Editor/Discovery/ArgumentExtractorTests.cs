@@ -24,6 +24,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             public void GivenOneArg(int a) { }
             public void GivenDocString(string name, string docString) { }
             public void GivenNoArgs() { }
+            public void GivenOptionalWord(string word) { }
         }
 
         static StepBinding MakeBinding(string pattern, string methodName)
@@ -115,6 +116,15 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             var binding = MakeBinding(@"the player has (.*) gold", nameof(FakeSteps.GivenGold));
             Assert.Throws<PickleStepArgumentMismatchException>(() =>
                 ArgumentExtractor.Extract(binding, new PickleStep("Given", "the player has lots gold", null, null)));
+        }
+
+        [Test]
+        public void Extract_ThrowsPickleStepArgumentMismatchException_WhenAnOptionalRawRegexGroupDoesNotParticipate()
+        {
+            // The optional "(try )?" group never fires for this step text - it must not silently become "".
+            var binding = MakeBinding(@"^I (try )?open the door$", nameof(FakeSteps.GivenOptionalWord));
+            Assert.Throws<PickleStepArgumentMismatchException>(() =>
+                ArgumentExtractor.Extract(binding, new PickleStep("Given", "I open the door", null, null)));
         }
     }
 }

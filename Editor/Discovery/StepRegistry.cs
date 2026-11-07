@@ -111,9 +111,28 @@ namespace HamerSoft.Pickle.Editor.Discovery
                 return;
             }
 
-            foreach (var type in asm.GetTypes())
+            foreach (var type in LoadableTypes(asm))
             {
                 ScanType(type);
+            }
+        }
+
+        /// <summary>
+        /// <see cref="Assembly.GetTypes"/> throws <see cref="ReflectionTypeLoadException"/> for the whole
+        /// assembly the moment any single type in it fails to load (e.g. a platform-stripped dependency) - an
+        /// assembly-wide failure would crash discovery for every feature file in it, contradicting the "one bad
+        /// input fails one test" principle every other failure path in this class already follows. The types that
+        /// did load successfully are still returned.
+        /// </summary>
+        internal static IEnumerable<Type> LoadableTypes(Assembly asm)
+        {
+            try
+            {
+                return asm.GetTypes();
+            }
+            catch (ReflectionTypeLoadException e)
+            {
+                return e.Types.Where(t => t != null);
             }
         }
 
@@ -150,31 +169,33 @@ namespace HamerSoft.Pickle.Editor.Discovery
 
         /// <summary>
         /// Returns the single binding whose pattern matches <paramref name="stepText"/>.
-        /// Throws <see cref="PickleInvalidStepDefinitionException"/> if any scanned step definition has a malformed
-        /// pattern (a broken pattern might be the one this step was meant to match, so no match can be trusted),
-        /// <see cref="PickleMissingStepException"/> if none match, or
-        /// <see cref="PickleAmbiguousStepException"/> if more than one match.
+        /// Throws <see cref="PickleAmbiguousStepException"/> if more than one valid binding matches. If none do,
+        /// throws <see cref="PickleInvalidStepDefinitionException"/> when any scanned step definition has a
+        /// malformed pattern (a broken pattern might have been the one this step was meant to match, so a plain
+        /// "missing step" would be misleading), otherwise <see cref="PickleMissingStepException"/>. A step that
+        /// already matches a valid binding unambiguously succeeds regardless of unrelated invalid definitions
+        /// elsewhere in the assembly - one broken pattern must not fail every other scenario's steps too.
         /// </summary>
         public StepBinding Match(string stepText)
         {
-            if (_invalid.Count > 0)
-            {
-                throw new PickleInvalidStepDefinitionException(_invalid.ToList());
-            }
-
             var matches = _bindings.Where(b => b.Pattern.IsMatch(stepText)).ToList();
-
-            if (matches.Count == 0)
-            {
-                throw new PickleMissingStepException(stepText);
-            }
 
             if (matches.Count > 1)
             {
                 throw new PickleAmbiguousStepException(stepText, matches);
             }
 
-            return matches[0];
+            if (matches.Count == 1)
+            {
+                return matches[0];
+            }
+
+            if (_invalid.Count > 0)
+            {
+                throw new PickleInvalidStepDefinitionException(_invalid.ToList());
+            }
+
+            throw new PickleMissingStepException(stepText);
         }
 
         private static Exception Unwrap(Exception e)

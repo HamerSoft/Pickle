@@ -54,7 +54,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                 return;
             }
 
-            foreach (var type in asm.GetTypes())
+            foreach (var type in StepRegistry.LoadableTypes(asm))
             {
                 foreach (var method in type.GetMethods(MethodFlags))
                 {

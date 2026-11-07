@@ -66,15 +66,27 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         }
 
         [Test]
-        public void Match_WithAMalformedPatternRegistered_FailsLoudly_NamingTheBrokenMethodAndPattern()
+        public void Match_WithAMalformedPatternRegistered_AndNoValidBindingMatches_FailsLoudly_NamingTheBrokenMethodAndPattern()
         {
             var type = EmitStepClass(("GoodStep", "^a dynamic good step$"), ("BrokenStep", "a dynamic broken {int step"));
             var registry = new StepRegistry();
             registry.ScanType(type);
 
-            var thrown = Assert.Throws<PickleInvalidStepDefinitionException>(() => registry.Match("a dynamic good step"));
+            var thrown = Assert.Throws<PickleInvalidStepDefinitionException>(() => registry.Match("something no valid binding matches"));
             StringAssert.Contains(type.FullName + ".BrokenStep", thrown.Message);
             StringAssert.Contains("a dynamic broken {int step", thrown.Message);
+        }
+
+        [Test]
+        public void Match_WithAMalformedPatternRegistered_StillMatchesAStepThatAValidBindingAlreadyCovers()
+        {
+            // One broken step definition elsewhere in the assembly must not fail every other scenario's steps.
+            var type = EmitStepClass(("GoodStep", "^a dynamic good step$"), ("BrokenStep", "a dynamic broken {int step"));
+            var registry = new StepRegistry();
+            registry.ScanType(type);
+
+            var binding = registry.Match("a dynamic good step");
+            Assert.AreEqual("GoodStep", binding.Method.Name);
         }
 
         /// <summary>

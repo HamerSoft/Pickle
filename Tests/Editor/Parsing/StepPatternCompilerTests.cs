@@ -53,5 +53,24 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
             Assert.IsTrue(regex.IsMatch("I have 1 cucumber"));
             Assert.IsTrue(regex.IsMatch("I have 3 cucumbers"));
         }
+
+        [Test]
+        public void Compile_CucumberExpression_EvenWhenItEndsWithALiteralDollarSign()
+        {
+            // "$" here is a price, not a regex end-anchor - the {int} placeholder must still expand.
+            var regex = StepPatternCompiler.Compile("the price is {int}$");
+            var match = regex.Match("the price is 5$");
+            Assert.IsTrue(match.Success);
+            Assert.AreEqual("5", match.Groups[1].Value);
+        }
+
+        [Test]
+        public void Compile_CucumberExpression_EvenWhenItStartsWithALiteralCaret()
+        {
+            var regex = StepPatternCompiler.Compile("^{int} is the price");
+            var match = regex.Match("^5 is the price");
+            Assert.IsTrue(match.Success);
+            Assert.AreEqual("5", match.Groups[1].Value);
+        }
     }
 }

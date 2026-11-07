@@ -26,10 +26,13 @@ namespace HamerSoft.Pickle.Editor.Parsing
 
     /// <summary>
     /// Compiles a step's pattern string into a <see cref="Regex"/>.
-    /// A pattern is treated as a raw regex when it starts with '^' or ends with '$' (the Cucumber/Reqnroll
-    /// convention), or - having no <c>{parameter}</c> - uses regex-only syntax such as <c>(\d+)</c> or <c>(.*)</c>
-    /// (the form the Pickle spec's own examples use). A raw regex is anchored at both ends if it is not already, so
-    /// it must match the whole step text exactly like a Cucumber Expression does.
+    /// A pattern containing a real <c>{parameter}</c> placeholder is always a Cucumber Expression, even if it
+    /// happens to start with '^' or end with '$' as ordinary literal text (e.g. a price written as
+    /// <c>{int}$</c>) - checking for a placeholder comes first precisely so a trailing '$' never misclassifies
+    /// one. Only a pattern with no placeholder falls back to the raw-regex heuristics: it starts with '^' or
+    /// ends with '$' (the Cucumber/Reqnroll convention), or uses regex-only syntax such as <c>(\d+)</c> or
+    /// <c>(.*)</c> (the form the Pickle spec's own examples use). A raw regex is anchored at both ends if it is
+    /// not already, so it must match the whole step text exactly like a Cucumber Expression does.
     /// Any other pattern is treated as a Cucumber Expression (<c>{int}</c>, <c>{word}</c>,
     /// <c>{string}</c>, <c>{float}</c>, literal text) and compiled via the vendored
     /// Cucumber Expressions library (Plugins/CucumberExpressions.dll).
@@ -68,10 +71,13 @@ namespace HamerSoft.Pickle.Editor.Parsing
         /// <summary>Whether <paramref name="pattern"/> is compiled as a raw regex rather than a Cucumber Expression.</summary>
         public static bool IsRawRegex(string pattern)
         {
+            if (CucumberParameter.IsMatch(pattern))
+                return false;
+
             if (pattern.StartsWith("^", StringComparison.Ordinal) || pattern.EndsWith("$", StringComparison.Ordinal))
                 return true;
 
-            return !CucumberParameter.IsMatch(pattern) && RegexOnlySyntax.IsMatch(pattern);
+            return RegexOnlySyntax.IsMatch(pattern);
         }
 
         private static string Anchor(string pattern)

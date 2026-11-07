@@ -33,7 +33,14 @@ namespace HamerSoft.Pickle.Editor.Discovery
             var captures = new List<string>();
             for (var i = 1; i < match.Groups.Count; i++)
             {
-                var value = match.Groups[i].Value;
+                var group = match.Groups[i];
+                if (!group.Success)
+                {
+                    throw Mismatch(binding, step,
+                        $"capture group {i} did not participate in the match (likely an optional group in a raw regex pattern) - every capture must produce a value");
+                }
+
+                var value = group.Value;
                 if (IsStringParameter(binding, i - 1))
                 {
                     value = Unquote(value);
