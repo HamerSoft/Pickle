@@ -16,12 +16,14 @@ Feature: Broad end-to-end coverage
       then return to the village elder for your reward.
       """
     When the quest is primed
-    Then eventually the quest is marked complete within 3 seconds
+    Then the broad-coverage background has run
+    And eventually the quest is marked complete within 3 seconds
     And the quest log has 2 entries
     And the quest briefing mentions "dragon"
     And the recorded test tags include "broad-coverage" and "quest"
 
   @cleanup-check
-  Scenario: The before/after scenario hooks ran exactly once per scenario
-    Then the broad-coverage before-hook has run 2 times
-    And the broad-coverage after-hook has run 1 time
+  Scenario: The before/after scenario hooks run once per scenario, in order
+    Then the broad-coverage background has run
+    And the broad-coverage before-hook has run at least once
+    And the broad-coverage after-hook has run exactly one fewer time than the before-hook

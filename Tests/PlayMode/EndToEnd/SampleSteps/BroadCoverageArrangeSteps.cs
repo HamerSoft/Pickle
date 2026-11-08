@@ -17,6 +17,7 @@ namespace HamerSoft.Pickle.Tests.PlayMode.EndToEnd.SampleSteps
         {
             m_Context.Primed = false;
             m_Context.EventuallyAttempts = 0;
+            m_Context.BackgroundRan = true;
         }
 
         [Given("the quest log contains:")]

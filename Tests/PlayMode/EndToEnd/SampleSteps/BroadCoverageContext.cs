@@ -13,5 +13,6 @@ namespace HamerSoft.Pickle.Tests.PlayMode.EndToEnd.SampleSteps
         public string Briefing;
         public bool Primed;
         public int EventuallyAttempts;
+        public bool BackgroundRan;
     }
 }
