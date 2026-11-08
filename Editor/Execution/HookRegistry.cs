@@ -36,9 +36,6 @@ namespace HamerSoft.Pickle.Editor.Execution
     /// </summary>
     public class HookRegistry
     {
-        private const BindingFlags MethodFlags =
-            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-
         private readonly List<MethodInfo> _beforeHooks = new List<MethodInfo>();
         private readonly List<MethodInfo> _afterHooks = new List<MethodInfo>();
         private readonly HashSet<Assembly> _scannedAssemblies = new HashSet<Assembly>();
@@ -49,25 +46,19 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// </summary>
         public void ScanAssembly(Assembly asm)
         {
-            if (!_scannedAssemblies.Add(asm))
+            AssemblyScanning.ScanAssemblyMethods(asm, _scannedAssemblies, ScanMethod);
+        }
+
+        private void ScanMethod(MethodInfo method)
+        {
+            if (method.IsDefined(typeof(BeforeScenarioAttribute), inherit: false))
             {
-                return;
+                _beforeHooks.Add(method);
             }
 
-            foreach (var type in StepRegistry.LoadableTypes(asm))
+            if (method.IsDefined(typeof(AfterScenarioAttribute), inherit: false))
             {
-                foreach (var method in type.GetMethods(MethodFlags))
-                {
-                    if (method.IsDefined(typeof(BeforeScenarioAttribute), inherit: false))
-                    {
-                        _beforeHooks.Add(method);
-                    }
-
-                    if (method.IsDefined(typeof(AfterScenarioAttribute), inherit: false))
-                    {
-                        _afterHooks.Add(method);
-                    }
-                }
+                _afterHooks.Add(method);
             }
         }
 
