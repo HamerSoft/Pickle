@@ -196,7 +196,5 @@ just scoped-out for now:
   test assembly. A step class split into a separate shared assembly outside the marker's own is not
   found. A narrower, documented widening (scan the marker assembly's own `.asmdef` references) exists
   as a future option if this bites.
-- No single end-to-end test currently exercises `Eventually` + hooks + `Background` + tags + tables +
-  doc strings + cross-class DI + multiple features in one assembly, all together.
 - IL2CPP and on-device (non-Editor) test execution, and AI-agent-driven step implementations, are
   Phase 2 — intentionally out of scope here.

@@ -39,5 +39,11 @@ namespace HamerSoft.Pickle.Tests.PlayMode.EndToEnd.SampleSteps
             Assert.IsTrue(categories.Contains(first), $"expected category \"{first}\"");
             Assert.IsTrue(categories.Contains(second), $"expected category \"{second}\"");
         }
+
+        [Then("the broad-coverage before-hook has run {int} times")]
+        public void BeforeHookRan(int times) => Assert.AreEqual(times, BroadCoverageHookLog.BeforeScenarioCount);
+
+        [Then("the broad-coverage after-hook has run {int} time")]
+        public void AfterHookRan(int times) => Assert.AreEqual(times, BroadCoverageHookLog.AfterScenarioCount);
     }
 }

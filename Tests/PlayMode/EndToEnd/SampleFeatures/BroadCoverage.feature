@@ -20,3 +20,8 @@ Feature: Broad end-to-end coverage
     And the quest log has 2 entries
     And the quest briefing mentions "dragon"
     And the recorded test tags include "broad-coverage" and "quest"
+
+  @cleanup-check
+  Scenario: The before/after scenario hooks ran exactly once per scenario
+    Then the broad-coverage before-hook has run 2 times
+    And the broad-coverage after-hook has run 1 time
