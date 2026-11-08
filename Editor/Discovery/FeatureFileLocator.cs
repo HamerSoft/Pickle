@@ -32,7 +32,7 @@ namespace HamerSoft.Pickle.Editor.Discovery
                 .FirstOrDefault(a => a.name == name);
 
             var isEditorOnly = compiledAssembly != null
-                && (compiledAssembly.flags & AssemblyFlags.EditorAssembly) != 0;
+                               && (compiledAssembly.flags & AssemblyFlags.EditorAssembly) != 0;
 
             return isEditorOnly ? PickleTestMode.EditMode : PickleTestMode.PlayMode;
         }
@@ -69,21 +69,24 @@ namespace HamerSoft.Pickle.Editor.Discovery
 
         private static void Collect(string folder, List<string> found)
         {
-            found.AddRange(Directory.GetFiles(folder, "*.feature", SearchOption.TopDirectoryOnly));
+            const string searchPattern = "*.feature";
+            found.AddRange(Directory.GetFiles(folder, searchPattern, SearchOption.TopDirectoryOnly));
             foreach (var child in Directory.GetDirectories(folder))
             {
                 if (IsAssemblyRoot(child))
                 {
                     continue;
                 }
+
                 Collect(child, found);
             }
         }
 
         private static bool IsAssemblyRoot(string folder)
         {
-            return Directory.EnumerateFiles(folder, "*.asmdef", SearchOption.TopDirectoryOnly).Any()
-                   || Directory.EnumerateFiles(folder, "*.asmref", SearchOption.TopDirectoryOnly).Any();
+            const string searchPattern = "*.asmdef";
+            return Directory.EnumerateFiles(folder, searchPattern, SearchOption.TopDirectoryOnly).Any()
+                   || Directory.EnumerateFiles(folder, searchPattern, SearchOption.TopDirectoryOnly).Any();
         }
 
         private static string AssemblyFolder(Assembly assembly)
@@ -95,7 +98,7 @@ namespace HamerSoft.Pickle.Editor.Discovery
                 return null;
             }
 
-            return Path.GetFullPath(Path.GetDirectoryName(asmdefPath));
+            return Path.GetFullPath(Path.GetDirectoryName(asmdefPath) ?? string.Empty);
         }
     }
 }

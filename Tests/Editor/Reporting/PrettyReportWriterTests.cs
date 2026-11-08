@@ -16,8 +16,8 @@ namespace HamerSoft.Pickle.Tests.Editor.Reporting
                 ScenarioTestName = "Player picks up a gold coin",
                 Steps = new List<PickleStepResult>
                 {
-                    new(StepText: "the player is standing next to a gold coin", Passed: true, FailureMessage: null),
-                    new(StepText: "the player interacts with the coin", Passed: false, FailureMessage: "no step definition found"),
+                    new(stepText: "the player is standing next to a gold coin", passed: true, failureMessage: null),
+                    new(stepText: "the player interacts with the coin", passed: false, failureMessage: "no step definition found"),
                 }
             };
 

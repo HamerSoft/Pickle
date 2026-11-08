@@ -8,13 +8,13 @@ namespace HamerSoft.Pickle.Editor.Discovery
     /// <summary>
     /// The reflection-scanning skeleton shared by <see cref="StepRegistry"/> and
     /// <see cref="HamerSoft.Pickle.Editor.Execution.HookRegistry"/>: scan an assembly once,
-    /// enumerate its loadable types, and visit every method matching <see cref="MethodFlags"/>.
+    /// enumerate its loadable types, and visit every method matching <see cref="METHOD_FLAGS"/>.
     /// Stateless by design - the "already scanned" dedup set is owned by the caller and passed
     /// in, never cached here, so nothing here can hold a stale reference across a domain reload.
     /// </summary>
     internal static class AssemblyScanning
     {
-        internal const BindingFlags MethodFlags =
+        internal const BindingFlags METHOD_FLAGS =
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
         /// <summary>
@@ -24,11 +24,11 @@ namespace HamerSoft.Pickle.Editor.Discovery
         /// input fails one test" principle every other failure path in this package already follows. The types
         /// that did load successfully are still returned.
         /// </summary>
-        internal static IEnumerable<Type> LoadableTypes(Assembly asm)
+        private static IEnumerable<Type> LoadableTypes(Assembly assembly)
         {
             try
             {
-                return asm.GetTypes();
+                return assembly.GetTypes();
             }
             catch (ReflectionTypeLoadException e)
             {
@@ -37,21 +37,21 @@ namespace HamerSoft.Pickle.Editor.Discovery
         }
 
         /// <summary>
-        /// Invokes <paramref name="onMethod"/> for every method matching <see cref="MethodFlags"/>, across every
-        /// loadable type in <paramref name="asm"/>. Scanning the same assembly twice against the same
+        /// Invokes <paramref name="onMethod"/> for every method matching <see cref="METHOD_FLAGS"/>, across every
+        /// loadable type in <paramref name="assembly"/>. Scanning the same assembly twice against the same
         /// <paramref name="scanned"/> set has no additional effect; <paramref name="scanned"/> is the caller's
         /// own field, so independent callers (e.g. separate registries) never share dedup state.
         /// </summary>
-        internal static void ScanAssemblyMethods(Assembly asm, HashSet<Assembly> scanned, Action<MethodInfo> onMethod)
+        internal static void ScanAssemblyMethods(Assembly assembly, HashSet<Assembly> scanned, Action<MethodInfo> onMethod)
         {
-            if (!scanned.Add(asm))
+            if (!scanned.Add(assembly))
             {
                 return;
             }
 
-            foreach (var type in LoadableTypes(asm))
+            foreach (var type in LoadableTypes(assembly))
             {
-                foreach (var method in type.GetMethods(MethodFlags))
+                foreach (var method in type.GetMethods(METHOD_FLAGS))
                 {
                     onMethod(method);
                 }

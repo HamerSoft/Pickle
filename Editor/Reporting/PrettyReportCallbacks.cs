@@ -17,7 +17,7 @@ namespace HamerSoft.Pickle.Editor.Reporting
         /// <summary>
         /// The report's fixed location: "&lt;project&gt;/Logs/pickle-report.txt", next to Unity's own editor log.
         /// </summary>
-        internal static readonly string ReportPath =
+        private static readonly string ReportPath =
             Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "pickle-report.txt"));
 
         static PrettyReportCallbacks()

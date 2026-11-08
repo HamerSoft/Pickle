@@ -13,7 +13,7 @@ namespace HamerSoft.Pickle.Editor.Discovery
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
     public abstract class StepAttribute : Attribute
     {
-        CompiledStepPattern? _compiled;
+        private CompiledStepPattern? _compiled;
 
         protected StepAttribute(string pattern)
         {
@@ -31,8 +31,7 @@ namespace HamerSoft.Pickle.Editor.Discovery
         {
             get
             {
-                if (_compiled == null)
-                    _compiled = StepPatternCompiler.CompileStep(Pattern);
+                _compiled ??= StepPatternCompiler.CompileStep(Pattern);
                 return _compiled.Value;
             }
         }

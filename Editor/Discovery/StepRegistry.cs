@@ -109,7 +109,7 @@ namespace HamerSoft.Pickle.Editor.Discovery
         /// <summary>Adds a binding for every <see cref="StepAttribute"/> method declared on <paramref name="type"/>.</summary>
         public void ScanType(Type type)
         {
-            foreach (var method in type.GetMethods(AssemblyScanning.MethodFlags))
+            foreach (var method in type.GetMethods(AssemblyScanning.METHOD_FLAGS))
             {
                 ScanMethod(method);
             }

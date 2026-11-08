@@ -11,10 +11,10 @@ namespace HamerSoft.Pickle.Editor.Execution
     /// here, so failures are caught, unwrapped and reported the same way everywhere, and an enumerator that is
     /// abandoned part-way is always disposed.
     /// </summary>
-    internal static class CoroutinePump
+    internal static class CoroutineRunner
     {
         /// <summary>Upper bound on <see cref="RunSynchronously"/> iterations before a routine is given up on.</summary>
-        public const int MaxSynchronousIterations = 10000;
+        public const int MAX_SYNCHRONOUS_ITERATIONS = 10000;
 
         /// <summary>
         /// Yields every value <paramref name="inner"/> produces until it finishes. A yielded value that is itself an
@@ -24,7 +24,7 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// <paramref name="onFailure"/> and pumping stops; nothing propagates. Every enumerator started here is
         /// disposed when pumping ends for any reason, including the returned enumerator itself being disposed early.
         /// </summary>
-        public static IEnumerator Pump(IEnumerator inner, Action<Exception> onFailure)
+        public static IEnumerator Run(IEnumerator inner, Action<Exception> onFailure)
         {
             // Innermost enumerator on top. Flattened with an explicit stack rather than nested Pump calls so the
             // dispose order (innermost first) and the single failure path stay obvious.
@@ -85,7 +85,7 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// Editor. Returns whether the routine finished. Exceptions propagate. The routine is always
         /// disposed.
         /// </summary>
-        public static bool RunSynchronously(IEnumerator routine, int maxIterations = MaxSynchronousIterations)
+        public static bool RunSynchronously(IEnumerator routine, int maxIterations = MAX_SYNCHRONOUS_ITERATIONS)
         {
             try
             {

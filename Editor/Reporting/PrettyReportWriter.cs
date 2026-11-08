@@ -7,8 +7,8 @@ namespace HamerSoft.Pickle.Editor.Reporting
     /// <summary>Formats recorded scenario results as readable, human-facing text, and can write that text to disk.</summary>
     public static class PrettyReportWriter
     {
-        private const string PassMarker = "✔";
-        private const string FailMarker = "✘";
+        private const string PASS_MARKER = "✔";
+        private const string FAIL_MARKER = "✘";
 
         /// <summary>Formats every scenario's feature name, test name, and per-step pass/fail outcome as plain text.</summary>
         public static string Format(IReadOnlyList<PickleScenarioResult> results)
@@ -18,14 +18,14 @@ namespace HamerSoft.Pickle.Editor.Reporting
             foreach (var scenario in results)
             {
                 builder.Append("Feature: ").AppendLine(scenario.FeatureName);
-                var scenarioMarker = scenario.Passed ? PassMarker : FailMarker;
+                var scenarioMarker = scenario.Passed ? PASS_MARKER : FAIL_MARKER;
                 builder.Append("  Scenario: ").Append(scenario.ScenarioTestName).Append(" ").AppendLine(scenarioMarker);
 
                 if (scenario.Steps != null)
                 {
                     foreach (var step in scenario.Steps)
                     {
-                        var stepMarker = step.Passed ? PassMarker : FailMarker;
+                        var stepMarker = step.Passed ? PASS_MARKER : FAIL_MARKER;
                         builder.Append("    ").Append(stepMarker).Append(" ").AppendLine(step.StepText);
 
                         if (!step.Passed && !string.IsNullOrEmpty(step.FailureMessage))

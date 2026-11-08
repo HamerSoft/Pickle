@@ -23,6 +23,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             Exception = exception;
         }
 
+        // ReSharper disable once MemberCanBePrivate.Global
         public MethodInfo Hook { get; }
         public Exception Exception { get; }
 
@@ -131,16 +132,16 @@ namespace HamerSoft.Pickle.Editor.Execution
                 try
                 {
                     var instance = method.IsStatic ? null : container.Resolve(method.DeclaringType);
-                    routine = CoroutinePump.Invoke(method, instance, null) as IEnumerator;
+                    routine = CoroutineRunner.Invoke(method, instance, null) as IEnumerator;
                 }
                 catch (Exception e)
                 {
-                    failure = CoroutinePump.Unwrap(e);
+                    failure = CoroutineRunner.Unwrap(e);
                 }
 
                 if (routine != null)
                 {
-                    var pump = CoroutinePump.Pump(routine, e => failure = e);
+                    var pump = CoroutineRunner.Run(routine, e => failure = e);
                     try
                     {
                         while (pump.MoveNext())
