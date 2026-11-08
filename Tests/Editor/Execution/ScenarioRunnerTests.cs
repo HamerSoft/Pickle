@@ -126,7 +126,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             Assert.AreEqual(1, recorded.Steps.Count);
             Assert.AreEqual("step four fails inside a nested coroutine", recorded.Steps[0].StepText);
             Assert.AreEqual("nested boom", recorded.Steps[0].FailureMessage);
-            Assert.IsFalse(recorded.Steps.Any(s => s.StepText == ScenarioRunner.AbandonedStepText));
+            Assert.IsFalse(recorded.Steps.Any(s => s.StepText == ScenarioRunner.ABANDONED_STEP_TEXT));
         }
 
         [Test]
@@ -179,7 +179,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             var recorded = ReportAccumulator.Drain().Single();
             Assert.AreEqual("abandoned", recorded.ScenarioTestName);
             Assert.IsFalse(recorded.Passed);
-            Assert.IsTrue(recorded.Steps.Any(s => s.StepText == ScenarioRunner.AbandonedStepText));
+            Assert.IsTrue(recorded.Steps.Any(s => s.StepText == ScenarioRunner.ABANDONED_STEP_TEXT));
 
             ScenarioRunner.RunPendingCleanup();
             Assert.AreEqual(new[] { "after" }, ExplicitHooks.Calls, "nothing pending any more: no-op");
@@ -297,7 +297,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             Assert.AreEqual(new[] { "two-start" }, RecordingSteps.Calls);
             var recorded = ReportAccumulator.Drain().Single();
             Assert.IsFalse(recorded.Passed);
-            Assert.IsTrue(recorded.Steps.Any(s => s.StepText == ScenarioRunner.AbandonedStepText));
+            Assert.IsTrue(recorded.Steps.Any(s => s.StepText == ScenarioRunner.ABANDONED_STEP_TEXT));
         }
 
         [Test]

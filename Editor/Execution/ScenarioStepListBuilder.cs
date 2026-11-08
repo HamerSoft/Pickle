@@ -42,7 +42,7 @@ namespace HamerSoft.Pickle.Editor.Execution
     /// </summary>
     public static class ScenarioStepListBuilder
     {
-        static readonly Regex PlaceholderPattern = new Regex("<([^<>]+)>", RegexOptions.Compiled);
+        private static readonly Regex PlaceholderPattern = new Regex("<([^<>]+)>", RegexOptions.Compiled);
 
         public static IReadOnlyList<PickleScenarioCase> Build(PickleFeature feature, PickleScenario scenario)
         {
@@ -66,7 +66,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             return cases;
         }
 
-        static PickleStep Substitute(PickleStep step, IReadOnlyDictionary<string, string> row)
+        private static PickleStep Substitute(PickleStep step, IReadOnlyDictionary<string, string> row)
         {
             var text = PlaceholderPattern.Replace(step.Text, match =>
             {
@@ -94,7 +94,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             return sb.Append(')').ToString();
         }
 
-        static string UniqueName(string name, ISet<string> usedNames)
+        private static string UniqueName(string name, ISet<string> usedNames)
         {
             var candidate = name;
             for (var n = 2; usedNames.Contains(candidate); n++)

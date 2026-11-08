@@ -86,9 +86,6 @@ namespace HamerSoft.Pickle.Editor.Discovery
     /// </summary>
     public class StepRegistry
     {
-        private const BindingFlags MethodFlags =
-            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-
         private readonly List<StepBinding> _bindings = new List<StepBinding>();
         private readonly List<InvalidStepDefinition> _invalid = new List<InvalidStepDefinition>();
         private readonly HashSet<Assembly> _scannedAssemblies = new HashSet<Assembly>();
@@ -106,63 +103,41 @@ namespace HamerSoft.Pickle.Editor.Discovery
         /// </summary>
         public void ScanAssembly(Assembly asm)
         {
-            if (!_scannedAssemblies.Add(asm))
-            {
-                return;
-            }
-
-            foreach (var type in LoadableTypes(asm))
-            {
-                ScanType(type);
-            }
-        }
-
-        /// <summary>
-        /// <see cref="Assembly.GetTypes"/> throws <see cref="ReflectionTypeLoadException"/> for the whole
-        /// assembly the moment any single type in it fails to load (e.g. a platform-stripped dependency) - an
-        /// assembly-wide failure would crash discovery for every feature file in it, contradicting the "one bad
-        /// input fails one test" principle every other failure path in this class already follows. The types that
-        /// did load successfully are still returned.
-        /// </summary>
-        internal static IEnumerable<Type> LoadableTypes(Assembly asm)
-        {
-            try
-            {
-                return asm.GetTypes();
-            }
-            catch (ReflectionTypeLoadException e)
-            {
-                return e.Types.Where(t => t != null);
-            }
+            AssemblyScanning.ScanAssemblyMethods(asm, _scannedAssemblies, ScanMethod);
         }
 
         /// <summary>Adds a binding for every <see cref="StepAttribute"/> method declared on <paramref name="type"/>.</summary>
         public void ScanType(Type type)
         {
-            foreach (var method in type.GetMethods(MethodFlags))
+            foreach (var method in type.GetMethods(AssemblyScanning.METHOD_FLAGS))
             {
-                object[] attributes;
+                ScanMethod(method);
+            }
+        }
+
+        private void ScanMethod(MethodInfo method)
+        {
+            object[] attributes;
+            try
+            {
+                attributes = method.GetCustomAttributes(typeof(StepAttribute), inherit: false);
+            }
+            catch (Exception e)
+            {
+                _invalid.Add(new InvalidStepDefinition(method, null, Unwrap(e)));
+                return;
+            }
+
+            foreach (StepAttribute attribute in attributes)
+            {
                 try
                 {
-                    attributes = method.GetCustomAttributes(typeof(StepAttribute), inherit: false);
+                    var compiled = attribute.Compiled;
+                    _bindings.Add(new StepBinding(compiled.Regex, method, compiled.ParameterTypeNames));
                 }
                 catch (Exception e)
                 {
-                    _invalid.Add(new InvalidStepDefinition(method, null, Unwrap(e)));
-                    continue;
-                }
-
-                foreach (StepAttribute attribute in attributes)
-                {
-                    try
-                    {
-                        var compiled = attribute.Compiled;
-                        _bindings.Add(new StepBinding(compiled.Regex, method, compiled.ParameterTypeNames));
-                    }
-                    catch (Exception e)
-                    {
-                        _invalid.Add(new InvalidStepDefinition(method, attribute.Pattern, Unwrap(e)));
-                    }
+                    _invalid.Add(new InvalidStepDefinition(method, attribute.Pattern, Unwrap(e)));
                 }
             }
         }

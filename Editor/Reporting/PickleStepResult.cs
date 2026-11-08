@@ -3,11 +3,11 @@ namespace HamerSoft.Pickle.Editor.Reporting
     /// <summary>The outcome of running a single resolved Gherkin step.</summary>
     public readonly struct PickleStepResult
     {
-        public PickleStepResult(string StepText, bool Passed, string FailureMessage)
+        public PickleStepResult(string stepText, bool passed, string failureMessage)
         {
-            this.StepText = StepText;
-            this.Passed = Passed;
-            this.FailureMessage = FailureMessage;
+            StepText = stepText;
+            Passed = passed;
+            FailureMessage = failureMessage;
         }
 
         /// <summary>The step's rendered text, e.g. "the player is standing next to a gold coin".</summary>

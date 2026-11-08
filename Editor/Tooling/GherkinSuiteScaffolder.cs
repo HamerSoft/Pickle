@@ -15,20 +15,20 @@ namespace HamerSoft.Pickle.Editor.Tooling
     /// </summary>
     public static class GherkinSuiteScaffolder
     {
-        const string MenuPath = "Pickle/Add Gherkin Suite Marker";
+        const string MENU_PATH = "Pickle/Add Gherkin Suite Marker";
 
         /// <summary>Known root namespace for this package's own scripts; see Editor/Tooling -&gt; HamerSoft.Pickle.Editor.Tooling.</summary>
-        const string PackageAssemblyPrefix = "com.hamersoft.pickle";
+        private const string PackageAssemblyPrefix = "com.hamersoft.pickle";
 
-        const string PackageRootNamespace = "HamerSoft.Pickle";
+        private const string PackageRootNamespace = "HamerSoft.Pickle";
 
-        [MenuItem(MenuPath)]
-        static void AddMarker()
+        [MenuItem(MENU_PATH)]
+        private static void AddMarker()
         {
             var folderPath = GetSelectedFolderPath();
             if (folderPath == null)
             {
-                Debug.LogError($"Pickle: select a folder in the Project window before running '{MenuPath}'.");
+                Debug.LogError($"Pickle: select a folder in the Project window before running '{MENU_PATH}'.");
                 return;
             }
 
@@ -47,13 +47,13 @@ namespace HamerSoft.Pickle.Editor.Tooling
             Debug.Log($"Pickle: created '{filePath}'.");
         }
 
-        [MenuItem(MenuPath, true)]
-        static bool CanAddMarker()
+        [MenuItem(MENU_PATH, true)]
+        private static bool CanAddMarker()
         {
             return GetSelectedFolderPath() != null;
         }
 
-        static string GetSelectedFolderPath()
+        private static string GetSelectedFolderPath()
         {
             var active = Selection.activeObject;
             if (active == null)
@@ -75,7 +75,7 @@ namespace HamerSoft.Pickle.Editor.Tooling
             return sb.ToString();
         }
 
-        static string DeriveClassName(string folderPath)
+        private static string DeriveClassName(string folderPath)
         {
             var folderName = Path.GetFileName(folderPath.TrimEnd('/'));
             return SanitizeIdentifier(folderName) + "GherkinSuite";
@@ -87,7 +87,7 @@ namespace HamerSoft.Pickle.Editor.Tooling
         /// that assembly's name into a root namespace, then append any subfolder path below it. Falls back to
         /// the folder's own name when no .asmdef can be found (e.g. the folder sits directly under Assets).
         /// </summary>
-        static string DeriveNamespace(string folderPath)
+        private static string DeriveNamespace(string folderPath)
         {
             var asmdefFolder = FindNearestAsmdefFolder(folderPath, out var asmdefName);
             if (asmdefFolder == null)
@@ -105,7 +105,7 @@ namespace HamerSoft.Pickle.Editor.Tooling
             return root + "." + string.Join(".", subSegments);
         }
 
-        static string FindNearestAsmdefFolder(string folderPath, out string asmdefName)
+        private static string FindNearestAsmdefFolder(string folderPath, out string asmdefName)
         {
             var current = folderPath;
             while (!string.IsNullOrEmpty(current))
@@ -133,7 +133,7 @@ namespace HamerSoft.Pickle.Editor.Tooling
         }
 
         /// <summary>Turns an assembly name like "com.hamersoft.pickle.Tests.PlayMode" into "HamerSoft.Pickle.Tests.PlayMode".</summary>
-        static string AsmdefNameToNamespace(string asmdefName)
+        private static string AsmdefNameToNamespace(string asmdefName)
         {
             if (asmdefName.StartsWith(PackageAssemblyPrefix))
             {
@@ -147,7 +147,7 @@ namespace HamerSoft.Pickle.Editor.Tooling
             return string.Join(".", asmdefName.Split('.').Select(SanitizeIdentifier));
         }
 
-        static string SanitizeIdentifier(string value)
+        private static string SanitizeIdentifier(string value)
         {
             var sb = new StringBuilder();
             foreach (var c in value)
@@ -162,11 +162,11 @@ namespace HamerSoft.Pickle.Editor.Tooling
             if (char.IsDigit(sb[0]))
                 sb.Insert(0, '_');
 
-            return char.ToUpperInvariant(sb[0]) + sb.ToString().Substring(1);
+            return char.ToUpperInvariant(sb[0]) + sb.ToString()[1..];
         }
 
         [System.Serializable]
-        struct AsmdefNameOnly
+        private struct AsmdefNameOnly
         {
             public string name;
         }

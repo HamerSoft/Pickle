@@ -29,13 +29,13 @@ namespace HamerSoft.Pickle.Editor.Execution
     [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
     public sealed class GherkinSuiteAttribute : Attribute, IFixtureBuilder
     {
-        internal const string ParseErrorTestName = "Feature file could not be parsed";
-        internal const string OutlineErrorSuffix = " (invalid Scenario Outline)";
+        private const string PARSE_ERROR_TEST_NAME = "Feature file could not be parsed";
+        private const string OUTLINE_ERROR_SUFFIX = " (invalid Scenario Outline)";
 
-        static readonly MethodInfo RunScenarioMethod =
+        private static readonly MethodInfo RunScenarioMethod =
             typeof(PickleScenarioTestMethods).GetMethod(nameof(PickleScenarioTestMethods.RunPickleScenario));
 
-        static readonly MethodInfo FailParseMethod =
+        private static readonly MethodInfo FailParseMethod =
             typeof(PickleScenarioTestMethods).GetMethod(nameof(PickleScenarioTestMethods.FailWithParseError));
 
         readonly NUnitTestCaseBuilder _builder = new NUnitTestCaseBuilder();
@@ -66,7 +66,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             return suites;
         }
 
-        TestSuite BuildFeatureSuite(ITypeInfo markerType, string suiteName, PickleFeature feature)
+        private TestSuite BuildFeatureSuite(ITypeInfo markerType, string suiteName, PickleFeature feature)
         {
             var suite = CreateSuite(markerType, suiteName);
             var run = new PickleFeatureRun(suite.Name, markerType.Assembly);
@@ -87,7 +87,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                     // One malformed outline (or a Background step with a stray <placeholder>) becomes one failing
                     // test for that scenario; it must not escape BuildFrom and take every feature in the assembly
                     // down with it.
-                    var errorName = UniqueName(scenario.Name + OutlineErrorSuffix, usedTestNames);
+                    var errorName = UniqueName(scenario.Name + OUTLINE_ERROR_SUFFIX, usedTestNames);
                     var message = $"Scenario Outline \"{scenario.Name}\" in feature \"{suiteName}\" could not be expanded: {e.Message}";
                     var errorTest = BuildFailingTest(markerType, suite, errorName, message);
                     foreach (var tag in tags)
@@ -110,7 +110,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             return suite;
         }
 
-        TestMethod BuildScenarioTest(ITypeInfo markerType, TestSuite suite, string testName, PickleFeatureRun run,
+        private TestMethod BuildScenarioTest(ITypeInfo markerType, TestSuite suite, string testName, PickleFeatureRun run,
             PickleScenarioCase scenarioCase)
         {
             // Mirrors UnityTestAttribute.CreateTestMethod + AdaptToUnityTestMethod: NUnit marks a non-void method
@@ -130,15 +130,15 @@ namespace HamerSoft.Pickle.Editor.Execution
             return test;
         }
 
-        TestSuite BuildParseErrorSuite(ITypeInfo markerType, string suiteName, string message)
+        private TestSuite BuildParseErrorSuite(ITypeInfo markerType, string suiteName, string message)
         {
             var suite = CreateSuite(markerType, suiteName);
-            suite.Add(BuildFailingTest(markerType, suite, ParseErrorTestName, message));
+            suite.Add(BuildFailingTest(markerType, suite, PARSE_ERROR_TEST_NAME, message));
             return suite;
         }
 
         /// <summary>A runnable test that always fails with <paramref name="message"/>: the stand-in for input Pickle could not build.</summary>
-        TestMethod BuildFailingTest(ITypeInfo markerType, TestSuite suite, string testName, string message)
+        private TestMethod BuildFailingTest(ITypeInfo markerType, TestSuite suite, string testName, string message)
         {
             var parms = new TestCaseParameters(new object[] { message });
             var test = _builder.BuildTestMethod(WrapMethod(markerType, FailParseMethod), suite, parms);
@@ -146,7 +146,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             return test;
         }
 
-        static TestSuite CreateSuite(ITypeInfo markerType, string suiteName)
+        private static TestSuite CreateSuite(ITypeInfo markerType, string suiteName)
         {
             // The suite carries the marker's type info so Unity attributes the tests to the user's test assembly
             // (assembly-name filters, test ids). NUnit constructs the marker as the fixture object; the backing
@@ -158,14 +158,14 @@ namespace HamerSoft.Pickle.Editor.Execution
             };
         }
 
-        static IMethodInfo WrapMethod(ITypeInfo markerType, MethodInfo method)
+        private static IMethodInfo WrapMethod(ITypeInfo markerType, MethodInfo method)
         {
             // MethodWrapper keeps the reported TypeInfo (the marker) separate from the real MethodInfo that gets
             // invoked, so Method.ReturnType reflects the real method's return type.
             return new MethodWrapper(markerType.Type, method);
         }
 
-        static void Rename(Test test, Test suite, string name)
+        private static void Rename(Test test, Test suite, string name)
         {
             // Set after the build rather than through parms.TestName: NUnit treats a name containing '{' as a
             // name-format pattern, which would mangle scenario titles that contain braces.
@@ -173,17 +173,17 @@ namespace HamerSoft.Pickle.Editor.Execution
             test.FullName = suite.FullName + "." + name;
         }
 
-        static string FeatureDisplayName(PickleFeature feature, string path)
+        private static string FeatureDisplayName(PickleFeature feature, string path)
         {
             return string.IsNullOrWhiteSpace(feature.Name) ? Path.GetFileNameWithoutExtension(path) : feature.Name;
         }
 
-        static string StripTagPrefix(string tag)
+        private static string StripTagPrefix(string tag)
         {
             return tag.StartsWith("@") ? tag.Substring(1) : tag;
         }
 
-        static string UniqueName(string name, ISet<string> usedNames)
+        private static string UniqueName(string name, ISet<string> usedNames)
         {
             var candidate = name;
             for (var n = 2; usedNames.Contains(candidate); n++)

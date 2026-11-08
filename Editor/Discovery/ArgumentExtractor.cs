@@ -106,7 +106,7 @@ namespace HamerSoft.Pickle.Editor.Discovery
         /// Cucumber's own implementations apply. Only <c>{string}</c> captures are unquoted: a raw regex or
         /// <c>{word}</c> capture keeps exactly the text it matched.
         /// </summary>
-        internal static string Unquote(string raw)
+        private static string Unquote(string raw)
         {
             if (raw.Length < 2)
             {
@@ -123,13 +123,13 @@ namespace HamerSoft.Pickle.Editor.Discovery
             return inner.Replace("\\" + quote, quote.ToString());
         }
 
-        static object Convert(StepBinding binding, PickleStep step, string raw, Type target)
+        private static object Convert(StepBinding binding, PickleStep step, string raw, Type target)
         {
             try
             {
                 return System.Convert.ChangeType(raw, target, CultureInfo.InvariantCulture);
             }
-            catch (Exception e) when (e is InvalidCastException || e is FormatException || e is OverflowException)
+            catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
             {
                 throw Mismatch(binding, step, $"could not convert captured value \"{raw}\" to {target.Name}");
             }

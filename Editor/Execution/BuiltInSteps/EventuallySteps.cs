@@ -13,15 +13,15 @@ namespace HamerSoft.Pickle.Editor.Execution.BuiltInSteps
     /// </summary>
     public class EventuallySteps
     {
-        readonly StepRegistry m_Registry;
-        readonly ScenarioContainer m_Container;
-        readonly IStepClock m_Clock;
+        private readonly StepRegistry _registry;
+        private readonly ScenarioContainer _container;
+        private readonly IStepClock _clock;
 
         public EventuallySteps(StepRegistry registry, ScenarioContainer container, IStepClock clock)
         {
-            m_Registry = registry;
-            m_Container = container;
-            m_Clock = clock;
+            _registry = registry;
+            _container = container;
+            _clock = clock;
         }
 
         /// <summary>
@@ -32,7 +32,7 @@ namespace HamerSoft.Pickle.Editor.Execution.BuiltInSteps
         [Then(@"^eventually (.*) within (\d+) seconds?$")]
         public IEnumerator Eventually(string innerStepText, int timeoutSeconds)
         {
-            var deadline = m_Clock.Now + timeoutSeconds;
+            var deadline = _clock.Now + timeoutSeconds;
 
             while (true)
             {
@@ -40,26 +40,26 @@ namespace HamerSoft.Pickle.Editor.Execution.BuiltInSteps
                 // or a step class with no public constructor), propagate immediately - these are all
                 // configuration/wiring errors that retrying can never fix, since neither the registry
                 // nor the DI graph changes between frames.
-                var binding = m_Registry.Match(innerStepText);
+                var binding = _registry.Match(innerStepText);
                 var args = ArgumentExtractor.Extract(binding, new PickleStep("Then", innerStepText, null, null));
-                var instance = binding.Method.IsStatic ? null : m_Container.Resolve(binding.DeclaringType);
+                var instance = binding.Method.IsStatic ? null : _container.Resolve(binding.DeclaringType);
 
                 Exception failure = null;
                 IEnumerator routine = null;
                 try
                 {
-                    routine = CoroutinePump.Invoke(binding.Method, instance, args) as IEnumerator;
+                    routine = CoroutineRunner.Invoke(binding.Method, instance, args) as IEnumerator;
                 }
                 catch (Exception e)
                 {
-                    failure = CoroutinePump.Unwrap(e);
+                    failure = CoroutineRunner.Unwrap(e);
                 }
 
                 // An IEnumerator-returning inner step only runs its body when pumped (C# iterators are lazy). A
                 // failure part-way through counts as a failed attempt and is retried exactly like a synchronous one.
                 if (routine != null)
                 {
-                    var pump = CoroutinePump.Pump(routine, e => failure = e);
+                    var pump = CoroutineRunner.Run(routine, e => failure = e);
                     try
                     {
                         while (pump.MoveNext())
@@ -78,7 +78,7 @@ namespace HamerSoft.Pickle.Editor.Execution.BuiltInSteps
                     yield break;
                 }
 
-                if (m_Clock.Now >= deadline)
+                if (_clock.Now >= deadline)
                 {
                     throw new TimeoutException(
                         $"Step \"{innerStepText}\" did not pass within {timeoutSeconds} second(s): {failure.Message}",
