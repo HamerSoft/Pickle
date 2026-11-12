@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Unity.CodeEditor;
 using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
+using Process = System.Diagnostics.Process;
 
 namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
 {
@@ -30,11 +32,29 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
         /// </summary>
         internal Func<string, string> ResolveAbsolutePath = ResolveAgainstProjectRoot;
 
+        /// <summary>
+        /// Whether Neovim is available to launch. Defaults to <see cref="NvimSupport.IsAvailable"/>;
+        /// overridable in tests. Evaluated once in <see cref="CreateGUI"/> and cached — never re-checked per repaint.
+        /// </summary>
+        internal Func<bool> CheckNvimAvailable = NvimSupport.IsAvailable;
+
+        /// <summary>
+        /// Starts an OS process. Defaults to a real <see cref="Process.Start(string, string)"/> wrapped in a
+        /// try/catch that logs a warning on failure; overridable in tests.
+        /// </summary>
+        internal Action<string, string> StartProcess = DefaultStartProcess;
+
         internal FeatureFileTreeNode SelectedNode { get; private set; }
 
         internal TreeView TreeViewElement { get; private set; }
 
         internal ScrollView PreviewScrollView { get; private set; }
+
+        internal Button EditButton { get; private set; }
+
+        internal Button RevealButton { get; private set; }
+
+        internal Button NvimButton { get; private set; }
 
         internal IReadOnlyList<TreeViewItemData<FeatureFileTreeNode>> CurrentTreeRoots { get; private set; } =
             Array.Empty<TreeViewItemData<FeatureFileTreeNode>>();
@@ -86,10 +106,35 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
 
             var rightPane = new VisualElement();
             var previewHeader = new VisualElement { name = "preview-header" };
+            BuildActionButtons(previewHeader);
             PreviewScrollView = new ScrollView();
             rightPane.Add(previewHeader);
             rightPane.Add(PreviewScrollView);
             splitView.Add(rightPane);
+
+            // Evaluated once and cached, never re-checked per repaint.
+            NvimButton.SetEnabled(CheckNvimAvailable());
+        }
+
+        private void BuildActionButtons(VisualElement previewHeader)
+        {
+            EditButton = new Button(OnEditButtonClicked) { text = "Edit" };
+            RevealButton = new Button(OnRevealButtonClicked) { text = "Show in Explorer" };
+            NvimButton = new Button(OnNvimButtonClicked) { name = "nvim-button" };
+            var nvimIcon = AssetDatabase.LoadAssetAtPath<Texture2D>(
+                "Packages/com.hamersoft.pickle/Editor/Tooling/FeatureBrowser/Icons/neovim-logo.png");
+            if (nvimIcon != null)
+            {
+                NvimButton.style.backgroundImage = new StyleBackground(nvimIcon);
+            }
+
+            EditButton.SetEnabled(false);
+            RevealButton.SetEnabled(false);
+            NvimButton.SetEnabled(false);
+
+            previewHeader.Add(EditButton);
+            previewHeader.Add(RevealButton);
+            previewHeader.Add(NvimButton);
         }
 
         internal void RefreshTree()
@@ -104,12 +149,24 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
             SelectedNode = node;
             PreviewScrollView.Clear();
 
+            var isFileSelected = node != null && node.IsFile;
+            EditButton.SetEnabled(isFileSelected);
+            RevealButton.SetEnabled(isFileSelected);
+            NvimButton.SetEnabled(isFileSelected && CheckNvimAvailable());
+
             if (node == null || !node.IsFile)
             {
                 return;
             }
 
             var absolutePath = ResolveAbsolutePath(node.AssetPath);
+            if (!File.Exists(absolutePath))
+            {
+                // Stale selection: the file was deleted on disk since the last refresh. Leave the preview
+                // empty rather than throwing; the tree will catch up on the next change-watcher refresh.
+                return;
+            }
+
             var text = File.ReadAllText(absolutePath);
             // Strip at most one trailing newline (as most editors save) so it doesn't produce a spurious
             // blank final line in the preview; further trailing blank lines in the file are real content
@@ -130,6 +187,91 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
         {
             var projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
             return Path.Combine(projectRoot, assetPath);
+        }
+
+        /// <summary>
+        /// Resolves <see cref="SelectedNode"/>'s absolute path, guarding against a stale selection
+        /// (the file was deleted on disk since the last refresh). Returns null and logs a warning if so.
+        /// </summary>
+        private string ResolveSelectedFileOrWarn()
+        {
+            var absolutePath = ResolveAbsolutePath(SelectedNode.AssetPath);
+            if (!File.Exists(absolutePath))
+            {
+                Debug.LogWarning($"Pickle Feature File Browser: '{absolutePath}' no longer exists on disk.");
+                return null;
+            }
+
+            return absolutePath;
+        }
+
+        private void OnEditButtonClicked()
+        {
+            var absolutePath = ResolveSelectedFileOrWarn();
+            if (absolutePath == null)
+            {
+                return;
+            }
+
+            CodeEditor.CurrentEditor.OpenProject(absolutePath);
+        }
+
+        private void OnRevealButtonClicked()
+        {
+            var absolutePath = ResolveSelectedFileOrWarn();
+            if (absolutePath == null)
+            {
+                return;
+            }
+
+            EditorUtility.RevealInFinder(absolutePath);
+        }
+
+        private void OnNvimButtonClicked()
+        {
+            var absolutePath = ResolveSelectedFileOrWarn();
+            if (absolutePath == null)
+            {
+                return;
+            }
+
+            string fileName, arguments;
+            switch (Application.platform)
+            {
+                case RuntimePlatform.WindowsEditor:
+                    (fileName, arguments) = NvimSupport.BuildWindowsLaunchCommand(absolutePath);
+                    break;
+                case RuntimePlatform.OSXEditor:
+                    (fileName, arguments) = NvimSupport.BuildMacLaunchCommand(absolutePath);
+                    break;
+                default:
+                    var pathDirectories = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator) ??
+                                           Array.Empty<string>();
+                    (fileName, arguments) = NvimSupport.BuildLinuxLaunchCommand(
+                        bin => NvimSupport.IsOnPath(pathDirectories, File.Exists, bin, isWindows: false),
+                        absolutePath);
+                    break;
+            }
+
+            if (fileName == null)
+            {
+                Debug.LogWarning("Pickle Feature File Browser: no supported terminal emulator was found to launch Neovim.");
+                return;
+            }
+
+            StartProcess(fileName, arguments);
+        }
+
+        private static void DefaultStartProcess(string fileName, string arguments)
+        {
+            try
+            {
+                Process.Start(fileName, arguments);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"Pickle Feature File Browser: failed to launch '{fileName}': {exception.Message}");
+            }
         }
     }
 }

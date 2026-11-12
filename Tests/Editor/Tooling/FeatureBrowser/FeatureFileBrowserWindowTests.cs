@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using HamerSoft.Pickle.Editor.Tooling.FeatureBrowser;
 using NUnit.Framework;
 using UnityEditor.UIElements;
@@ -105,6 +106,100 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
 
             Assert.DoesNotThrow(() => window.RefreshTree());
             CollectionAssert.IsEmpty(window.CurrentTreeRoots);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void NvimButton_EnabledState_MirrorsCheckNvimAvailable(bool available)
+        {
+            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CheckNvimAvailable = () => available;
+            window.CreateGUI();
+
+            Assert.AreEqual(available, window.NvimButton.enabledSelf);
+        }
+
+        [Test]
+        public void ActionButtons_DisabledState_NullOrFolderSelection()
+        {
+            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+
+            window.OnFeatureFileSelected(new FeatureFileTreeNode("SomeFolder", assetPath: null));
+
+            Assert.IsFalse(window.EditButton.enabledSelf);
+            Assert.IsFalse(window.RevealButton.enabledSelf);
+            Assert.IsFalse(window.NvimButton.enabledSelf);
+        }
+
+        [Test]
+        public void ActionButtons_EnabledState_FileSelected()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n");
+            try
+            {
+                var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.CheckNvimAvailable = () => true;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                Assert.IsTrue(window.EditButton.enabledSelf);
+                Assert.IsTrue(window.RevealButton.enabledSelf);
+                Assert.IsTrue(window.NvimButton.enabledSelf);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void NvimButtonClick_UsesBuiltCommand_ViaStartProcessSeam()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n");
+            try
+            {
+                var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.CheckNvimAvailable = () => true;
+                string capturedFileName = null, capturedArgs = null;
+                window.StartProcess = (f, a) => { capturedFileName = f; capturedArgs = a; };
+                window.CreateGUI();
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                SimulateClick(window.NvimButton); // simulate the click
+
+                Assert.IsNotNull(capturedFileName);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void EditButtonClick_StaleSelection_FileDeletedSinceRefresh_DoesNotThrow()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n");
+            File.Delete(tempPath); // gone before the click
+
+            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.ResolveAbsolutePath = p => p;
+            window.CreateGUI();
+            window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+            Assert.DoesNotThrow(() => SimulateClick(window.EditButton));
+        }
+
+        // Clickable.Invoke(EventBase) is `protected` on this Unity version (it was public in the plan's
+        // assumed version), so the brief's exact `button.clickable.Invoke(null)` call doesn't compile here.
+        // Reflection is used to invoke that same protected method, which is otherwise exactly the call
+        // being tested below, to simulate a button click without going through real pointer-event dispatch.
+        private static void SimulateClick(Button button)
+        {
+            var invoke = typeof(Clickable).GetMethod("Invoke", BindingFlags.NonPublic | BindingFlags.Instance);
+            invoke.Invoke(button.clickable, new object[] { null });
         }
 
         // Mirrors the `Touch` helper pattern in Tests/Editor/Discovery/FeatureFileLocatorTests.cs: writes
