@@ -112,7 +112,14 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
                 OnFeatureFileSelected(selected);
             };
             TreeViewElement.Rebuild();
-            splitView.Add(TreeViewElement);
+            // TreeView resets its own flex-basis to 0 (overriding whatever TwoPaneSplitView assigns a
+            // fixed pane), which collapses it to zero width if added to the split view directly. Adding
+            // it inside a plain wrapper, and letting the TreeView fill that wrapper instead, keeps the
+            // split view's own fixed-pane sizing mechanism untouched by the TreeView's internal styling.
+            TreeViewElement.style.flexGrow = 1;
+            var treePane = new VisualElement();
+            treePane.Add(TreeViewElement);
+            splitView.Add(treePane);
 
             var rightPane = new VisualElement();
             var previewHeader = new VisualElement { name = "preview-header" };

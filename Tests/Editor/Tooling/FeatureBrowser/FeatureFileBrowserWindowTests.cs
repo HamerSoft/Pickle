@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using HamerSoft.Pickle.Editor.Tooling.FeatureBrowser;
 using NUnit.Framework;
@@ -60,6 +61,27 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
 
             Assert.IsNotNull(window.SplitView);
             Assert.AreEqual(1f, window.SplitView.style.flexGrow.value);
+        }
+
+        [Test]
+        public void CreateGUI_TreeViewIsNotADirectSplitViewChild_ItsWrapperIsTheFixedPane()
+        {
+            // TreeView resets its own flex-basis to 0 when added directly as a TwoPaneSplitView pane,
+            // collapsing it to zero width regardless of the split view's fixedPaneInitialDimension
+            // (confirmed by isolating a bare TreeView vs. a plain VisualElement as the fixed pane).
+            // TreeViewElement must therefore sit inside a plain wrapper that IS the split view's direct
+            // child, with the TreeView filling that wrapper instead.
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+
+            var directChildren = window.SplitView.Children().ToList();
+            Assert.IsFalse(directChildren.Contains(window.TreeViewElement),
+                "TreeView must not be a direct child of the split view.");
+
+            var treeWrapper = window.TreeViewElement.parent;
+            Assert.AreSame(window.SplitView, treeWrapper.parent);
+            Assert.AreEqual(1f, window.TreeViewElement.style.flexGrow.value);
         }
 
         [Test]
