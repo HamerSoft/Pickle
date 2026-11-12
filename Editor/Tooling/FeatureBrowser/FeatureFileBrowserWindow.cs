@@ -190,11 +190,18 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
         }
 
         /// <summary>
-        /// Resolves <see cref="SelectedNode"/>'s absolute path, guarding against a stale selection
-        /// (the file was deleted on disk since the last refresh). Returns null and logs a warning if so.
+        /// Resolves <see cref="SelectedNode"/>'s absolute path, guarding against no selection having been
+        /// made yet and against a stale selection (the file was deleted on disk since the last refresh).
+        /// Returns null and logs a warning in either case.
         /// </summary>
         private string ResolveSelectedFileOrWarn()
         {
+            if (SelectedNode == null)
+            {
+                Debug.LogWarning("Pickle Feature File Browser: no feature file is selected.");
+                return null;
+            }
+
             var absolutePath = ResolveAbsolutePath(SelectedNode.AssetPath);
             if (!File.Exists(absolutePath))
             {

@@ -192,6 +192,17 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
             Assert.DoesNotThrow(() => SimulateClick(window.EditButton));
         }
 
+        [Test]
+        public void NvimButtonClick_NoSelectionYet_DoesNotThrow()
+        {
+            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CheckNvimAvailable = () => true; // NvimButton is enabled right after CreateGUI
+            window.CreateGUI();
+
+            Assert.DoesNotThrow(() => SimulateClick(window.NvimButton));
+        }
+
         // Clickable.Invoke(EventBase) is `protected` on this Unity version (it was public in the plan's
         // assumed version), so the brief's exact `button.clickable.Invoke(null)` call doesn't compile here.
         // Reflection is used to invoke that same protected method, which is otherwise exactly the call
