@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
@@ -66,9 +67,9 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
                 makeItem = () => new Label(),
                 bindItem = (element, index) => ((Label)element).text = TreeViewElement.GetItemDataForIndex<FeatureFileTreeNode>(index).Name,
             };
-            // TreeView.SetRootItems needs IList<T>; FeatureFileTree.Build only promises IReadOnlyList<T> so
-            // tests aren't coupled to the concrete collection type, but its actual instances are always lists.
-            TreeViewElement.SetRootItems<FeatureFileTreeNode>((IList<TreeViewItemData<FeatureFileTreeNode>>)CurrentTreeRoots);
+            // TreeView.SetRootItems needs IList<T>; FeatureFileTree.Build only promises IReadOnlyList<T>, so
+            // materialize a list rather than casting and coupling to its concrete return type.
+            TreeViewElement.SetRootItems(CurrentTreeRoots.ToList());
             TreeViewElement.selectionChanged += selectedItems =>
             {
                 FeatureFileTreeNode selected = null;
@@ -94,7 +95,7 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
         internal void RefreshTree()
         {
             CurrentTreeRoots = FeatureFileTree.Build(DiscoverFeatureFiles());
-            TreeViewElement.SetRootItems<FeatureFileTreeNode>((IList<TreeViewItemData<FeatureFileTreeNode>>)CurrentTreeRoots);
+            TreeViewElement.SetRootItems(CurrentTreeRoots.ToList());
             TreeViewElement.Rebuild(); // RefreshTree needs an explicit Rebuild since it's called outside CreateGUI's initial build.
         }
 
@@ -109,9 +110,16 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
             }
 
             var absolutePath = ResolveAbsolutePath(node.AssetPath);
-            // TrimEnd so a single trailing newline (as most editors save) doesn't produce a spurious blank
-            // final line in the preview.
-            var lines = File.ReadAllText(absolutePath).TrimEnd('\n').Split('\n');
+            var text = File.ReadAllText(absolutePath);
+            // Strip at most one trailing newline (as most editors save) so it doesn't produce a spurious
+            // blank final line in the preview; further trailing blank lines in the file are real content
+            // and must stay, so this is deliberately not TrimEnd('\n').
+            if (text.EndsWith("\n", StringComparison.Ordinal))
+            {
+                text = text.Substring(0, text.Length - 1);
+            }
+
+            var lines = text.Split('\n');
             foreach (var line in lines)
             {
                 PreviewScrollView.Add(new Label(GherkinLineRenderer.ToRichText(line)) { enableRichText = true });
