@@ -40,6 +40,17 @@ in this feature at all.
 
 **Explicitly not to start yet** - this card is tracking only, per Ruben's instruction.
 
+## Details
+
+Brainstormed with Ruben and written up as a full design:
+`docs/superpowers/specs/2026-11-12-feature-file-browser-design.md`. Covers discovery
+(AssetDatabase-only, no raw filesystem walk), the TreeView/ScrollView+rich-text-Label
+layout, auto-refresh via AssetPostprocessor, the three action buttons (including
+per-OS Neovim terminal launch and a cached presence check), and the Neovim logo
+(CC BY 3.0, rasterized to PNG, credited in a new THIRDPARTY.md). Next step: an
+implementation plan (superpowers:writing-plans) once Ruben gives the go-ahead to
+actually start building.
+
 ## Open Questions
 
 - Does `AssetDatabase` actually index `.feature` files at all (non-Unity-recognized
