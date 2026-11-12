@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using HamerSoft.Pickle.Editor.Tooling.FeatureBrowser;
@@ -11,10 +12,37 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
 {
     public class FeatureFileBrowserWindowTests
     {
+        // Windows are EditorWindow/ScriptableObject instances that subscribe to the static
+        // FeatureFileChangeWatcher.FeatureFilesChanged event in OnEnable; without an explicit destroy they'd
+        // leak for the lifetime of the test session. CreateWindow() tracks every instance a test creates so
+        // TearDown can clean them all up.
+        private readonly List<FeatureFileBrowserWindow> _windows = new List<FeatureFileBrowserWindow>();
+
+        [TearDown]
+        public void TearDown()
+        {
+            foreach (var window in _windows)
+            {
+                if (window != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(window);
+                }
+            }
+
+            _windows.Clear();
+        }
+
+        private FeatureFileBrowserWindow CreateWindow()
+        {
+            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            _windows.Add(window);
+            return window;
+        }
+
         [Test]
         public void CreateGUI_BuildsExpectedStructure()
         {
-            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            var window = CreateWindow();
             window.DiscoverFeatureFiles = () => Array.Empty<string>();
             window.CreateGUI();
 
@@ -26,7 +54,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
         [Test]
         public void OnFeatureFileSelected_Null_ShowsPlaceholderPreview_EmptyScrollView()
         {
-            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            var window = CreateWindow();
             window.DiscoverFeatureFiles = () => Array.Empty<string>();
             window.CreateGUI();
 
@@ -38,7 +66,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
         [Test]
         public void OnFeatureFileSelected_FolderNode_ShowsPlaceholderPreview_EmptyScrollView()
         {
-            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            var window = CreateWindow();
             window.DiscoverFeatureFiles = () => Array.Empty<string>();
             window.CreateGUI();
 
@@ -55,7 +83,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
             File.WriteAllText(tempPath, "Feature: X\n  Scenario: Y\n");
             try
             {
-                var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+                var window = CreateWindow();
                 window.DiscoverFeatureFiles = () => Array.Empty<string>();
                 window.ResolveAbsolutePath = p => p; // identity: let the node's AssetPath be the real temp file's absolute path
                 window.CreateGUI();
@@ -71,13 +99,37 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
         }
 
         [Test]
+        public void OnFeatureFileSelected_CrlfFile_NormalizesLineEndings_NoTrailingCarriageReturn_SingleTrailingBlankLineTrimmed()
+        {
+            var tempPath = WriteTempFeature("Feature: X\r\n  Scenario: Y\r\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                // Exactly 2 lines: the lone trailing CRLF is trimmed (not left as a spurious 3rd blank line),
+                // and neither rendered line carries a trailing '\r'.
+                Assert.AreEqual(2, window.PreviewScrollView.childCount);
+                Assert.AreEqual(GherkinLineRenderer.ToRichText("Feature: X"),
+                    ((Label)window.PreviewScrollView[0]).text);
+                Assert.AreEqual(GherkinLineRenderer.ToRichText("  Scenario: Y"),
+                    ((Label)window.PreviewScrollView[1]).text);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
         public void DuplicateFilenames_DifferentFolders_PreviewTheirOwnDistinctContent()
         {
             var pathA = WriteTempFeature("Feature: A content\n");
             var pathB = WriteTempFeature("Feature: B content\n");
             try
             {
-                var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+                var window = CreateWindow();
                 window.DiscoverFeatureFiles = () => Array.Empty<string>();
                 window.ResolveAbsolutePath = p => p;
                 window.CreateGUI();
@@ -100,7 +152,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
         [Test]
         public void RefreshTree_ZeroFeatureFiles_LeavesTreeEmpty_DoesNotThrow()
         {
-            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            var window = CreateWindow();
             window.DiscoverFeatureFiles = () => Array.Empty<string>();
             window.CreateGUI();
 
@@ -108,22 +160,122 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
             CollectionAssert.IsEmpty(window.CurrentTreeRoots);
         }
 
+        [Test]
+        public void RefreshTree_BeforeCreateGUI_DoesNotThrow()
+        {
+            var window = CreateWindow();
+
+            Assert.DoesNotThrow(() => window.RefreshTree());
+        }
+
+        [Test]
+        public void RefreshTree_PreservesSelectionByPath_AndReReadsPreviewContent()
+        {
+            var tempPath = WriteTempFeature("Feature: Original\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { tempPath };
+                window.ResolveAbsolutePath = p => p;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+                Assert.AreEqual(GherkinLineRenderer.ToRichText("Feature: Original"),
+                    ((Label)window.PreviewScrollView[0]).text);
+
+                // The file changed on disk (e.g. edited externally) between selection and refresh; the same
+                // asset path is still reported by discovery, so the selection should be preserved by path and
+                // the preview re-read to reflect the new content.
+                File.WriteAllText(tempPath, "Feature: Updated\n");
+                window.RefreshTree();
+
+                Assert.AreEqual(tempPath, window.SelectedNode?.AssetPath);
+                Assert.AreEqual(GherkinLineRenderer.ToRichText("Feature: Updated"),
+                    ((Label)window.PreviewScrollView[0]).text);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void RefreshTree_SelectedFileNoLongerPresent_ClearsSelectionAndPreview()
+        {
+            var tempPath = WriteTempFeature("Feature: Original\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { tempPath };
+                window.ResolveAbsolutePath = p => p;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+                Assert.AreEqual(1, window.PreviewScrollView.childCount);
+
+                // The file is gone from the next discovery result (deleted/moved).
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.RefreshTree();
+
+                Assert.IsNull(window.SelectedNode);
+                Assert.AreEqual(0, window.PreviewScrollView.childCount);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void ResolveAbsolutePath_Default_ResolvesVirtualPackagePath_ToExistingFile()
+        {
+            // Regression test for the Path.Combine(projectRoot, assetPath) bug: that only ever worked for an
+            // embedded package physically under the project's Packages/ folder. A registry/git/file: package
+            // (how this very package is installed in the test harness) lives outside the project root, under
+            // a virtual Packages/<name>/... asset path, so this test deliberately does NOT override
+            // ResolveAbsolutePath - it exercises the real default resolver.
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+
+            var absolutePath = window.ResolveAbsolutePath(
+                "Packages/com.hamersoft.pickle/Tests/Editor/Fixtures/SimpleFeature.feature");
+
+            Assert.IsTrue(File.Exists(absolutePath),
+                $"Default resolver produced a path that doesn't exist on disk: '{absolutePath}'");
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void NvimButton_EnabledState_MirrorsCheckNvimAvailable(bool available)
         {
-            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            var tempPath = WriteTempFeature("Feature: X\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.CheckNvimAvailable = () => available;
+                window.CreateGUI();
+
+                // A file must be selected first: NvimButton's enabled state is isFileSelected && cached
+                // availability, mirroring Edit/Reveal, not availability alone.
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                Assert.AreEqual(available, window.NvimButton.enabledSelf);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void NvimButton_StartsDisabled_EvenWhenAvailable_BeforeAnySelection()
+        {
+            var window = CreateWindow();
             window.DiscoverFeatureFiles = () => Array.Empty<string>();
-            window.CheckNvimAvailable = () => available;
+            window.CheckNvimAvailable = () => true;
             window.CreateGUI();
 
-            Assert.AreEqual(available, window.NvimButton.enabledSelf);
+            Assert.IsFalse(window.NvimButton.enabledSelf);
         }
 
         [Test]
         public void ActionButtons_DisabledState_NullOrFolderSelection()
         {
-            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            var window = CreateWindow();
             window.DiscoverFeatureFiles = () => Array.Empty<string>();
             window.CreateGUI();
 
@@ -140,7 +292,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
             var tempPath = WriteTempFeature("Feature: X\n");
             try
             {
-                var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+                var window = CreateWindow();
                 window.DiscoverFeatureFiles = () => Array.Empty<string>();
                 window.ResolveAbsolutePath = p => p;
                 window.CheckNvimAvailable = () => true;
@@ -161,7 +313,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
             var tempPath = WriteTempFeature("Feature: X\n");
             try
             {
-                var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+                var window = CreateWindow();
                 window.DiscoverFeatureFiles = () => Array.Empty<string>();
                 window.ResolveAbsolutePath = p => p;
                 window.CheckNvimAvailable = () => true;
@@ -183,7 +335,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
             var tempPath = WriteTempFeature("Feature: X\n");
             File.Delete(tempPath); // gone before the click
 
-            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            var window = CreateWindow();
             window.DiscoverFeatureFiles = () => Array.Empty<string>();
             window.ResolveAbsolutePath = p => p;
             window.CreateGUI();
@@ -193,13 +345,31 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
         }
 
         [Test]
+        public void EditButtonClick_FolderSelected_DoesNotThrow()
+        {
+            // Real UI gates Edit/Reveal/Nvim off for a folder selection (buttons stay disabled), but this
+            // test's reflection-based SimulateClick bypasses that gating, exercising ResolveSelectedFileOrWarn's
+            // own guard directly: SelectedNode.AssetPath is null for a folder node, so without the
+            // "|| !SelectedNode.IsFile" guard this would call ResolveAbsolutePath(null).
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+            window.OnFeatureFileSelected(new FeatureFileTreeNode("SomeFolder", assetPath: null));
+
+            Assert.DoesNotThrow(() => SimulateClick(window.EditButton));
+        }
+
+        [Test]
         public void NvimButtonClick_NoSelectionYet_DoesNotThrow()
         {
-            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            var window = CreateWindow();
             window.DiscoverFeatureFiles = () => Array.Empty<string>();
-            window.CheckNvimAvailable = () => true; // NvimButton is enabled right after CreateGUI
+            window.CheckNvimAvailable = () => true;
             window.CreateGUI();
 
+            // NvimButton is disabled (nothing selected yet), but the reflection-based SimulateClick bypasses
+            // the disabled-button gating real pointer-event dispatch would apply, exactly like the other
+            // SimulateClick-based tests in this file; the click handler itself must still guard safely.
             Assert.DoesNotThrow(() => SimulateClick(window.NvimButton));
         }
 

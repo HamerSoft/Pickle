@@ -18,6 +18,22 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
             Assert.IsFalse(NvimSupport.IsOnPath(new[] { "/usr/bin" }, _ => false, "nvim", isWindows: false));
         }
 
+        [Test]
+        public void IsOnPath_SkipsMalformedPathEntry_AndStillChecksLaterValidEntries()
+        {
+            // An embedded NUL character is invalid in a path on every platform (unlike, say, '"', which is a
+            // perfectly legal filename character on Linux), so Path.Combine reliably throws ArgumentException
+            // on it here regardless of OS. IsOnPath must swallow that for this one malformed entry and keep
+            // checking the remaining, well-formed PATH directories rather than letting the exception propagate.
+            var malformedDir = "/bad\0dir";
+            bool Exists(string p) => p == "/usr/local/bin/nvim";
+
+            var result = false;
+            Assert.DoesNotThrow(() =>
+                result = NvimSupport.IsOnPath(new[] { malformedDir, "/usr/local/bin" }, Exists, "nvim", isWindows: false));
+            Assert.IsTrue(result);
+        }
+
         [TestCase("/dir/nvim.exe")]
         [TestCase("/dir/nvim.cmd")]
         [TestCase("/dir/nvim.bat")]

@@ -1,9 +1,9 @@
 # Third-Party Assets and Attributions
 
 This file lists third-party assets bundled with this package that are not covered
-by the package's own MIT license (see `License.md`), along with their source,
-license, and required credit. This list is expected to grow over time as more
-third-party assets are vendored.
+by the package's own MIT license, along with their source, license, and required
+credit. This list is expected to grow over time as more third-party assets are
+vendored.
 
 ---
 

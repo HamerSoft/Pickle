@@ -35,7 +35,25 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
                 ? WindowsExecutableSuffixes.Select(suffix => executableBaseName + suffix)
                 : new[] { executableBaseName };
 
-            return pathDirectories.Any(dir => candidateNames.Any(name => fileExists(Path.Combine(dir, name))));
+            return pathDirectories.Any(dir => candidateNames.Any(name => SafeFileExists(fileExists, dir, name)));
+        }
+
+        /// <summary>
+        /// Combines <paramref name="dir"/> and <paramref name="name"/> and checks <paramref name="fileExists"/>,
+        /// treating a malformed PATH entry (e.g. one containing an invalid path character, which
+        /// <see cref="Path.Combine(string, string)"/> would throw on) as simply not matching, rather than
+        /// letting the exception propagate out of <see cref="IsOnPath"/> and break the caller (e.g. <c>CreateGUI</c>).
+        /// </summary>
+        private static bool SafeFileExists(Func<string, bool> fileExists, string dir, string name)
+        {
+            try
+            {
+                return fileExists(Path.Combine(dir, name));
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
         }
 
         /// <summary>

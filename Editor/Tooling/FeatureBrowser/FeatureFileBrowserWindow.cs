@@ -44,6 +44,8 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
         /// </summary>
         internal Action<string, string> StartProcess = DefaultStartProcess;
 
+        private bool _nvimAvailableCached;
+
         internal FeatureFileTreeNode SelectedNode { get; private set; }
 
         internal TreeView TreeViewElement { get; private set; }
@@ -106,21 +108,27 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
 
             var rightPane = new VisualElement();
             var previewHeader = new VisualElement { name = "preview-header" };
+            previewHeader.style.flexDirection = FlexDirection.Row;
             BuildActionButtons(previewHeader);
             PreviewScrollView = new ScrollView();
             rightPane.Add(previewHeader);
             rightPane.Add(PreviewScrollView);
             splitView.Add(rightPane);
 
-            // Evaluated once and cached, never re-checked per repaint.
-            NvimButton.SetEnabled(CheckNvimAvailable());
+            // Evaluated once and cached here, never re-checked per repaint or per selection change.
+            _nvimAvailableCached = CheckNvimAvailable();
+            // Nothing is selected yet, so NvimButton starts disabled, consistent with Edit/Reveal.
+            NvimButton.SetEnabled(false);
         }
 
         private void BuildActionButtons(VisualElement previewHeader)
         {
             EditButton = new Button(OnEditButtonClicked) { text = "Edit" };
             RevealButton = new Button(OnRevealButtonClicked) { text = "Show in Explorer" };
-            NvimButton = new Button(OnNvimButtonClicked) { name = "nvim-button" };
+            NvimButton = new Button(OnNvimButtonClicked) { name = "nvim-button", tooltip = "Open in Neovim" };
+            NvimButton.style.width = 24;
+            NvimButton.style.height = 24;
+            NvimButton.style.unityBackgroundScaleMode = ScaleMode.ScaleToFit;
             var nvimIcon = AssetDatabase.LoadAssetAtPath<Texture2D>(
                 "Packages/com.hamersoft.pickle/Editor/Tooling/FeatureBrowser/Icons/neovim-logo.png");
             if (nvimIcon != null)
@@ -139,9 +147,56 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
 
         internal void RefreshTree()
         {
+            if (TreeViewElement == null)
+            {
+                // Defends against a theoretical pre-CreateGUI call (e.g. the change-watcher event firing
+                // before the window has finished constructing its UI).
+                return;
+            }
+
+            var previouslySelectedPath = SelectedNode?.AssetPath;
+
             CurrentTreeRoots = FeatureFileTree.Build(DiscoverFeatureFiles());
             TreeViewElement.SetRootItems(CurrentTreeRoots.ToList());
             TreeViewElement.Rebuild(); // RefreshTree needs an explicit Rebuild since it's called outside CreateGUI's initial build.
+
+            if (previouslySelectedPath != null &&
+                TryFindNodeByAssetPath(CurrentTreeRoots, previouslySelectedPath, out var found))
+            {
+                TreeViewElement.SetSelectionById(found.id);
+                OnFeatureFileSelected(found.data);
+            }
+            else
+            {
+                TreeViewElement.ClearSelection();
+                OnFeatureFileSelected(null);
+            }
+        }
+
+        /// <summary>
+        /// Recursively searches <paramref name="items"/> for a leaf (file) node whose <see cref="FeatureFileTreeNode.AssetPath"/>
+        /// equals <paramref name="assetPath"/>, so a refresh can re-select the same file by path even though
+        /// tree-view ids may have shifted.
+        /// </summary>
+        private static bool TryFindNodeByAssetPath(IReadOnlyList<TreeViewItemData<FeatureFileTreeNode>> items,
+            string assetPath, out TreeViewItemData<FeatureFileTreeNode> found)
+        {
+            foreach (var item in items)
+            {
+                if (item.data.IsFile && item.data.AssetPath == assetPath)
+                {
+                    found = item;
+                    return true;
+                }
+
+                if (item.children != null && TryFindNodeByAssetPath(item.children.ToList(), assetPath, out found))
+                {
+                    return true;
+                }
+            }
+
+            found = default;
+            return false;
         }
 
         internal void OnFeatureFileSelected(FeatureFileTreeNode node)
@@ -152,7 +207,7 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
             var isFileSelected = node != null && node.IsFile;
             EditButton.SetEnabled(isFileSelected);
             RevealButton.SetEnabled(isFileSelected);
-            NvimButton.SetEnabled(isFileSelected && CheckNvimAvailable());
+            NvimButton.SetEnabled(isFileSelected && _nvimAvailableCached);
 
             if (node == null || !node.IsFile)
             {
@@ -168,6 +223,9 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
             }
 
             var text = File.ReadAllText(absolutePath);
+            // Normalize CRLF to LF first so a CRLF-saved file doesn't leave a trailing '\r' on every line,
+            // and so the single-trailing-newline trim below strips exactly one blank line either way.
+            text = text.Replace("\r\n", "\n");
             // Strip at most one trailing newline (as most editors save) so it doesn't produce a spurious
             // blank final line in the preview; further trailing blank lines in the file are real content
             // and must stay, so this is deliberately not TrimEnd('\n').
@@ -183,10 +241,17 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
             }
         }
 
+        /// <summary>
+        /// Resolves a project-relative asset path to an absolute filesystem path. <see cref="Path.GetFullPath(string)"/>
+        /// resolves a relative path against the current working directory, which for an Editor process is the
+        /// project root, so this correctly handles both an embedded package physically under the project's
+        /// <c>Packages/</c> folder AND a registry/git/<c>file:</c> package, whose virtual <c>Packages/&lt;name&gt;/...</c>
+        /// asset path does not live under the project root on disk at all. <c>Path.Combine(projectRoot, assetPath)</c>
+        /// only ever worked for the embedded case and silently produced a non-existent path otherwise.
+        /// </summary>
         private static string ResolveAgainstProjectRoot(string assetPath)
         {
-            var projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
-            return Path.Combine(projectRoot, assetPath);
+            return Path.GetFullPath(assetPath);
         }
 
         /// <summary>
@@ -196,7 +261,7 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
         /// </summary>
         private string ResolveSelectedFileOrWarn()
         {
-            if (SelectedNode == null)
+            if (SelectedNode == null || !SelectedNode.IsFile)
             {
                 Debug.LogWarning("Pickle Feature File Browser: no feature file is selected.");
                 return null;
@@ -220,7 +285,17 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
                 return;
             }
 
-            CodeEditor.CurrentEditor.OpenProject(absolutePath);
+            if (!CodeEditor.CurrentEditor.OpenProject(absolutePath))
+            {
+                // Most code editor integrations (VS/VS Code/Rider) return false without opening anything
+                // when the file extension isn't in their "additional extensions" allow-list, and
+                // ".feature" isn't one by default.
+                Debug.LogWarning(
+                    "Pickle Feature File Browser: the configured code editor declined to open this file. " +
+                    "Add 'feature' to Project Settings > Editor > \"Additional extensions to include\" to fix this. " +
+                    "Falling back to the OS default application.");
+                EditorUtility.OpenWithDefaultApp(absolutePath);
+            }
         }
 
         private void OnRevealButtonClicked()
