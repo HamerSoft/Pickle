@@ -61,6 +61,8 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
         internal IReadOnlyList<TreeViewItemData<FeatureFileTreeNode>> CurrentTreeRoots { get; private set; } =
             Array.Empty<TreeViewItemData<FeatureFileTreeNode>>();
 
+        internal TwoPaneSplitView SplitView { get; private set; }
+
         [MenuItem("Pickle/Feature File Browser")]
         private static void Open()
         {
@@ -82,6 +84,12 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
             CurrentTreeRoots = FeatureFileTree.Build(DiscoverFeatureFiles());
 
             var splitView = new TwoPaneSplitView(0, TreePaneWidth, TwoPaneSplitViewOrientation.Horizontal);
+            // TwoPaneSplitView has no implicit height: its non-fixed pane grows to fill the split
+            // view's OWN space, but the split view itself defaults to flexGrow 0, so rootVisualElement's
+            // default column layout collapses it to its content's minimum height (just tall enough for
+            // the header's buttons) instead of filling the window. flexGrow 1 makes it fill the window.
+            splitView.style.flexGrow = 1;
+            SplitView = splitView;
             rootVisualElement.Add(splitView);
 
             TreeViewElement = new TreeView

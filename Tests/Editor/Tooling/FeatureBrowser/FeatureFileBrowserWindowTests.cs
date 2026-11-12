@@ -52,6 +52,17 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
         }
 
         [Test]
+        public void CreateGUI_SplitViewFillsTheWindow_InsteadOfCollapsingToContentHeight()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+
+            Assert.IsNotNull(window.SplitView);
+            Assert.AreEqual(1f, window.SplitView.style.flexGrow.value);
+        }
+
+        [Test]
         public void OnFeatureFileSelected_Null_ShowsPlaceholderPreview_EmptyScrollView()
         {
             var window = CreateWindow();
