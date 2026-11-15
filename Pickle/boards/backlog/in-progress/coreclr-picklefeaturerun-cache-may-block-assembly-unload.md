@@ -22,10 +22,13 @@ recommended mechanisms (`[AutoStaticsCleanup]`, `[BeforeCodeUnloading]`) may sti
 `7000.0.0a12`, project `~/Projects/Unity/Pickle7Plus`). The guide's provisional
 `[BeforeCodeUnloading]` did not ship under that name; the real shipped mechanism
 (`Unity.Scripting.LifecycleManagement` namespace) is `[ClearCacheBetweenCodeLoads]` -
-confirmed from that build's own XML docs. Fix in progress on branch
-`feat/core-clr-support`: a `#if UNITY_7000_0_OR_NEWER`-gated `ClearCacheOnCodeReload()`
-method, decorated `[ClearCacheBetweenCodeLoads]`, clearing `Cache` under `CacheLock`.
-See `docs/superpowers/plans/2026-11-15-coreclr-support.md` (Task 2).
+confirmed from that build's own XML docs. **Fixed** in commit `4c2ff16` on branch `feat/core-clr-support`: a `#if UNITY_7000_0_OR_NEWER`-gated
+`ClearCacheOnCodeReload()` method, decorated `[ClearCacheBetweenCodeLoads]`, clearing `Cache`
+under `CacheLock`. One extra wrinkle found along the way: the attribute requires its containing
+class to be `partial` (analyzer `UAC0031`, undocumented in the XML summary) - `PickleFeatureRun`
+is now `sealed partial class`. Verified against both Unity installs: 2022.3.16f1 (unaffected -
+the new code doesn't exist there) and `7000.0.0a12` (new regression test passes). See
+`docs/superpowers/plans/2026-11-15-coreclr-support.md` (Task 2).
 
 ## Open Questions
 
