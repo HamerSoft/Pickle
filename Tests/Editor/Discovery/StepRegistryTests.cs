@@ -24,6 +24,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         public void AlsoGivenGold(int amount) { }
     }
 
+    [PickleIgnore]
     class StepsWithADisabledMethod
     {
         [Given(@"^a disabled thing happens$"), PickleDisabled("flaky, see JIRA-123")]
@@ -33,18 +34,39 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         public void Live() { }
     }
 
-    [PickleDisabled("whole fixture retired")]
+    [PickleIgnore, PickleDisabled("whole fixture retired")]
     class StepsWithADisabledClass
     {
         [Given(@"^a class-disabled thing happens$")]
         public void Method() { }
     }
 
-    [PickleDisabled("class reason")]
+    [PickleIgnore, PickleDisabled("class reason")]
     class StepsWithAClassReasonAndAMethodOverride
     {
         [Given(@"^the overridden thing happens$"), PickleDisabled("method reason wins")]
         public void Overridden() { }
+    }
+
+    [PickleIgnore, PickleDisabled("reason A")]
+    class StepsWithDisabledMatchA
+    {
+        [Given(@"^an ambiguous disabled thing happens$")]
+        public void A() { }
+    }
+
+    [PickleIgnore, PickleDisabled("reason B")]
+    class StepsWithDisabledMatchB
+    {
+        [Given(@"^an ambiguous disabled thing happens$")]
+        public void B() { }
+    }
+
+    [PickleIgnore]
+    class StepsWithANullReasonDisabledMethod
+    {
+        [Given(@"^a null reason disabled thing happens$"), PickleDisabled(null)]
+        public void Disabled() { }
     }
 
     public class StepRegistryTests
@@ -128,6 +150,39 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
 
             var invalid = registry.InvalidDefinitions.Single();
             Assert.AreEqual("Broken", invalid.Method.Name);
+        }
+
+        [Test]
+        public void StepsWithADisabledMethod_IsExcludedFromTheFilteredProductionScan()
+        {
+            // Regression for the final-review finding: a test-only fixture with one live, undisabled method
+            // must not leak into PickleFeatureRun's shared production registry just because it also happens to
+            // carry a disabled one.
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(StepsWithADisabledMethod).Assembly, t => !t.IsDefined(typeof(PickleIgnoreAttribute), inherit: false));
+            Assert.IsFalse(registry.Bindings.Any(b => b.DeclaringType == typeof(StepsWithADisabledMethod)));
+        }
+
+        [Test]
+        public void Match_ListsEveryDisabledBinding_WhenMultipleDisabledBindingsMatchTheSameText()
+        {
+            var registry = new StepRegistry();
+            registry.ScanType(typeof(StepsWithDisabledMatchA));
+            registry.ScanType(typeof(StepsWithDisabledMatchB));
+
+            var thrown = Assert.Throws<PickleDisabledStepException>(() => registry.Match("an ambiguous disabled thing happens"));
+            Assert.AreEqual(2, thrown.DisabledBindings.Count);
+            StringAssert.Contains("reason A", thrown.Message);
+            StringAssert.Contains("reason B", thrown.Message);
+        }
+
+        [Test]
+        public void Match_StillTreatsAsDisabled_WhenTheReasonIsNull()
+        {
+            var registry = new StepRegistry();
+            registry.ScanType(typeof(StepsWithANullReasonDisabledMethod));
+
+            Assert.Throws<PickleDisabledStepException>(() => registry.Match("a null reason disabled thing happens"));
         }
 
         [Test]

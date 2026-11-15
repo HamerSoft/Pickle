@@ -19,13 +19,17 @@ namespace HamerSoft.Pickle.Editor.Discovery
 
         /// <summary>
         /// The reason a method (or its declaring type) is disabled via <see cref="PickleDisabledAttribute"/>, or
-        /// <c>null</c> if neither carries one. A method's own attribute takes precedence over its class's.
+        /// <c>null</c> if neither carries one. A method's own attribute takes precedence over its class's. The
+        /// attribute's mere presence always means disabled, even if its <c>reason</c> argument was itself null:
+        /// that case reports an empty reason rather than reading as "not disabled".
         /// </summary>
         internal static string DisabledReason(MethodInfo method)
         {
             if (method.GetCustomAttribute<PickleDisabledAttribute>() is { } onMethod)
-                return onMethod.Reason;
-            return method.DeclaringType?.GetCustomAttribute<PickleDisabledAttribute>()?.Reason;
+                return onMethod.Reason ?? string.Empty;
+
+            var onType = method.DeclaringType?.GetCustomAttribute<PickleDisabledAttribute>();
+            return onType != null ? onType.Reason ?? string.Empty : null;
         }
 
         /// <summary>

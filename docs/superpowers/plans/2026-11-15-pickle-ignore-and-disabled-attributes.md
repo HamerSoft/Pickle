@@ -25,7 +25,7 @@
 - A `[PickleDisabled]` step with a malformed pattern must still surface through `InvalidDefinitions`, not be swallowed as "it's disabled so who cares." (Covered: Task 4, step 1's malformed-pattern test.)
 - Two disabled bindings matching the same step text must produce one informative exception, not an unhandled crash or a silently-picked first match. (Covered: Task 4, step 1's multi-match test.)
 - A method carrying its own `[PickleDisabled("x")]` on a class also carrying `[PickleDisabled("y")]` must report `"x"` for that method, not `"y"` or both concatenated wrongly. (Covered: Task 4, step 1's precedence test.)
-- Scanning the same assembly twice on one registry instance - once through the filtered production path, once through the plain path - must not let the first call's dedup entry silently gate the second call's results with the wrong filter. (Covered: Task 1, step 1's two-different-filters-on-one-instance test.)
+- Scanning the same assembly twice on one registry instance with two different filters is dedup-keyed on the assembly alone, so the second call's filter is never consulted - this is intentional (never exercised in production, since `PickleFeatureRun.For` always scans into a fresh registry), but it must be spelled out on the public `ScanAssembly` methods themselves, not only on the internal `AssemblyScanning.ScanAssemblyMethods` that implements it. (Covered: Task 1, step 1's test pins the behavior; the final review added the public-doc callout on both registries' `ScanAssembly`.)
 - A `[PickleIgnore]`-tagged type must still be reachable through `StepRegistry.ScanType`/a direct `ScanAssembly(Assembly)` call with no filter - only the filtered production path must exclude it. (Covered: Task 3, step 1's regression test.)
 
 ---

@@ -15,6 +15,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         [AfterScenario] public void After() => Calls.Add("after");
     }
 
+    [PickleIgnore]
     class HooksWithADisabledMethod
     {
         public static List<string> Calls = new();
@@ -22,7 +23,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         [BeforeScenario] public void LiveBefore() => Calls.Add("live-before");
     }
 
-    [PickleDisabled("whole fixture retired")]
+    [PickleIgnore, PickleDisabled("whole fixture retired")]
     class HooksWithADisabledClass
     {
         public static List<string> Calls = new();
@@ -86,6 +87,22 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             while (after.MoveNext()) { }
 
             Assert.IsEmpty(HooksWithADisabledClass.Calls);
+        }
+
+        [Test]
+        public void HooksWithADisabledMethod_IsExcludedFromTheFilteredProductionScan()
+        {
+            // Regression for the final-review finding: a test-only fixture with one live, undisabled hook
+            // must not leak into PickleFeatureRun's shared production registry just because it also carries
+            // a disabled one.
+            HooksWithADisabledMethod.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanAssembly(typeof(HooksWithADisabledMethod).Assembly, t => !t.IsDefined(typeof(PickleIgnoreAttribute), inherit: false));
+
+            var e = registry.RunBeforeScenario(new ScenarioContainer());
+            while (e.MoveNext()) { }
+
+            Assert.IsEmpty(HooksWithADisabledMethod.Calls);
         }
 
         [Test]

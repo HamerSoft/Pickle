@@ -44,7 +44,9 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// <summary>
         /// Collects every <see cref="BeforeScenarioAttribute"/> and <see cref="AfterScenarioAttribute"/>
         /// method in the assembly, on a type <paramref name="includeType"/> accepts (or every type, when
-        /// <paramref name="includeType"/> is <c>null</c>). Scanning the same assembly twice has no additional effect.
+        /// <paramref name="includeType"/> is <c>null</c>). Scanning the same assembly twice has no additional effect
+        /// - including with a different <paramref name="includeType"/>: the dedup guard is keyed on the assembly
+        /// alone, before any filter runs, so a second call's filter is never consulted once the first has scanned it.
         /// </summary>
         public void ScanAssembly(Assembly asm, Func<Type, bool> includeType = null)
         {
