@@ -7,6 +7,7 @@ using NUnit.Framework;
 
 namespace HamerSoft.Pickle.Tests.Editor.Discovery
 {
+    [PickleIgnore]
     class FakeSteps
     {
         [Given(@"^the player has (\d+) gold$")]
@@ -16,6 +17,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         public void WhenWalks(int steps) { }
     }
 
+    [PickleIgnore]
     class DuplicateFakeSteps
     {
         [Given(@"^the player has (\d+) gold$")]
@@ -40,6 +42,18 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         {
             var registry = new StepRegistry();
             Assert.Throws<PickleMissingStepException>(() => registry.Match("nothing registered for this"));
+        }
+
+        [Test]
+        public void FakeSteps_IsExcludedFromTheFilteredProductionScan_ButStillFoundByAPlainScanAssembly()
+        {
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(FakeSteps).Assembly, t => !t.IsDefined(typeof(PickleIgnoreAttribute), inherit: false));
+            Assert.IsFalse(registry.Bindings.Any(b => b.DeclaringType == typeof(FakeSteps)));
+
+            var plain = new StepRegistry();
+            plain.ScanAssembly(typeof(FakeSteps).Assembly);
+            Assert.IsTrue(plain.Bindings.Any(b => b.DeclaringType == typeof(FakeSteps)));
         }
 
         [Test]

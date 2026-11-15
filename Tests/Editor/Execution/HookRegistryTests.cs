@@ -6,6 +6,7 @@ using NUnit.Framework;
 
 namespace HamerSoft.Pickle.Tests.Editor.Execution
 {
+    [PickleIgnore]
     class FakeHooks
     {
         public static List<string> Calls = new();
