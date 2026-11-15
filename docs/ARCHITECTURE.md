@@ -152,7 +152,7 @@ pass-fail report alongside Unity's own editor log.
 
 ### Tooling (`Editor/Tooling`)
 
-`GherkinSuiteScaffolder` adds a `Pickle/Add Gherkin Suite Marker` menu item: select a test
+`GherkinSuiteScaffolder` adds a `Tools/HamerSoft/Pickle/Add Gherkin Suite Marker` menu item: select a test
 assembly's folder, and it writes the one concrete `[GherkinSuite]` marker class that assembly needs,
 deriving its namespace by walking up to the nearest `.asmdef` and converting that assembly's name
 (falling back to the folder name when no `.asmdef` is found).

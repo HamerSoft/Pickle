@@ -63,7 +63,7 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
 
         internal TwoPaneSplitView SplitView { get; private set; }
 
-        [MenuItem("Pickle/Feature File Browser")]
+        [MenuItem("Tools/HamerSoft/Pickle/Feature File Browser")]
         private static void Open()
         {
             GetWindow<FeatureFileBrowserWindow>("Feature File Browser");
