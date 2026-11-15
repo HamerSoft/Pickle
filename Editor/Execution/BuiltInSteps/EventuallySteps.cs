@@ -34,16 +34,17 @@ namespace HamerSoft.Pickle.Editor.Execution.BuiltInSteps
         {
             var deadline = _clock.Now + timeoutSeconds;
 
+            // Let a missing/ambiguous step, or a DI-resolution failure (e.g. a circular dependency or a step class
+            // with no public constructor), propagate immediately - these are all configuration/wiring errors that
+            // retrying can never fix, since neither the registry nor the DI graph changes between frames. Matching,
+            // argument extraction, and instance resolution all depend only on innerStepText, never on the attempt
+            // number, so they happen once here rather than being repeated on every retry frame.
+            var binding = _registry.Match(innerStepText);
+            var args = ArgumentExtractor.Extract(binding, new PickleStep("Then", innerStepText, null, null));
+            var instance = binding.Method.IsStatic ? null : _container.Resolve(binding.DeclaringType);
+
             while (true)
             {
-                // Let a missing/ambiguous step, or a DI-resolution failure (e.g. a circular dependency
-                // or a step class with no public constructor), propagate immediately - these are all
-                // configuration/wiring errors that retrying can never fix, since neither the registry
-                // nor the DI graph changes between frames.
-                var binding = _registry.Match(innerStepText);
-                var args = ArgumentExtractor.Extract(binding, new PickleStep("Then", innerStepText, null, null));
-                var instance = binding.Method.IsStatic ? null : _container.Resolve(binding.DeclaringType);
-
                 Exception failure = null;
                 IEnumerator routine = null;
                 try
