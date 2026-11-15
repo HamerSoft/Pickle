@@ -16,11 +16,13 @@ lower severity.
 
 ## Progress
 
-**2026-11-15:** Same mechanism and status as the `PickleFeatureRun.Cache` card
-(`coreclr-picklefeaturerun-cache-may-block-assembly-unload.md`): fix in progress on
-branch `feat/core-clr-support`, a `#if UNITY_7000_0_OR_NEWER`-gated
+**2026-11-15:** **Fixed** in commit `d5858d2` on branch `feat/core-clr-support`, same
+mechanism as the `PickleFeatureRun.Cache` card: a `#if UNITY_7000_0_OR_NEWER`-gated
 `ClearPendingCleanupOnCodeReload()` method, decorated `[ClearCacheBetweenCodeLoads]`,
-nulling `s_PendingCleanup`/`s_PendingOwner`. See
+nulling `_pendingCleanup`/`_pendingOwner`. `ScenarioRunner` also had to become
+`static partial class` (same `UAC0031` requirement found while fixing the cache card).
+Verified against both Unity installs: 2022.3.16f1 (18/18, unaffected) and
+`7000.0.0a12` (19/19, including the new regression test). See
 `docs/superpowers/plans/2026-11-15-coreclr-support.md` (Task 3).
 
 ## Open Questions
