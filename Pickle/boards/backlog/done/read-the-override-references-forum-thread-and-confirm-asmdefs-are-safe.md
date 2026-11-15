@@ -23,11 +23,14 @@ every other auto-referenced asmdef/DLL in the project - this caused a real CS023
 collision between an internal `UnityUtil` class in Unity IAP and a user's own `UnityUtil`
 type. The thread is a **general asmdef/csproj reference-resolution footgun, unrelated to
 CoreCLR** (only a passing remark about whether asmdefs survive the upgrade at all).
-Pickle's own asmdefs already use exactly the configuration the thread recommends
-(`overrideReferences: true` + explicit `precompiledReferences`). If anything the risk
-runs the other way: a *consumer* project that leaves Override References unchecked
-could auto-pick-up Pickle's vendored `Gherkin.dll`/`CucumberExpressions.dll` - worth a
-doc note, not a code change. Resolved. See
+Most of Pickle's own asmdefs use exactly the configuration the thread recommends
+(`overrideReferences: true` + explicit `precompiledReferences`) - correcting this card's
+own opening paragraph, `Tests.Editor.asmdef` is the one exception
+(`overrideReferences: false`), low exposure since it's test-only and never shipped, but
+worth knowing if this is ever revisited. If anything the risk runs the other way for the
+shipped package: a *consumer* project that leaves Override References unchecked could
+auto-pick-up Pickle's vendored `Gherkin.dll`/`CucumberExpressions.dll` - worth a doc note,
+not a code change. Resolved. See
 `docs/superpowers/plans/2026-11-15-coreclr-support.md` (Task 5/6).
 
 ## Open Questions
