@@ -9,13 +9,13 @@ namespace HamerSoft.Pickle.Editor.Tooling
 {
     /// <summary>
     /// One-time setup convenience: select a test assembly's folder in the Project window and run
-    /// <c>Pickle/Add Gherkin Suite Marker</c> to scaffold the single, concrete
+    /// <c>Tools/HamerSoft/Pickle/Add Gherkin Suite Marker</c> to scaffold the single, concrete
     /// <see cref="GherkinSuiteAttribute"/>-marked class that assembly needs so NUnit's <c>IFixtureBuilder</c>
     /// pipeline fans its <c>.feature</c> files out into real tests (see <see cref="GherkinSuiteAttribute"/>).
     /// </summary>
     public static class GherkinSuiteScaffolder
     {
-        const string MENU_PATH = "Pickle/Add Gherkin Suite Marker";
+        const string MENU_PATH = "Tools/HamerSoft/Pickle/Add Gherkin Suite Marker";
 
         /// <summary>Known root namespace for this package's own scripts; see Editor/Tooling -&gt; HamerSoft.Pickle.Editor.Tooling.</summary>
         private const string PackageAssemblyPrefix = "com.hamersoft.pickle";

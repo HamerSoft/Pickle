@@ -1,0 +1,428 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using HamerSoft.Pickle.Editor.Tooling.FeatureBrowser;
+using NUnit.Framework;
+using UnityEditor.UIElements;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
+{
+    public class FeatureFileBrowserWindowTests
+    {
+        // Windows are EditorWindow/ScriptableObject instances that subscribe to the static
+        // FeatureFileChangeWatcher.FeatureFilesChanged event in OnEnable; without an explicit destroy they'd
+        // leak for the lifetime of the test session. CreateWindow() tracks every instance a test creates so
+        // TearDown can clean them all up.
+        private readonly List<FeatureFileBrowserWindow> _windows = new List<FeatureFileBrowserWindow>();
+
+        [TearDown]
+        public void TearDown()
+        {
+            foreach (var window in _windows)
+            {
+                if (window != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(window);
+                }
+            }
+
+            _windows.Clear();
+        }
+
+        private FeatureFileBrowserWindow CreateWindow()
+        {
+            var window = ScriptableObject.CreateInstance<FeatureFileBrowserWindow>();
+            _windows.Add(window);
+            return window;
+        }
+
+        [Test]
+        public void CreateGUI_BuildsExpectedStructure()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+
+            Assert.IsNotNull(window.rootVisualElement.Q<TwoPaneSplitView>());
+            Assert.IsNotNull(window.TreeViewElement);
+            Assert.IsNotNull(window.PreviewScrollView);
+        }
+
+        [Test]
+        public void CreateGUI_SplitViewFillsTheWindow_InsteadOfCollapsingToContentHeight()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+
+            Assert.IsNotNull(window.SplitView);
+            Assert.AreEqual(1f, window.SplitView.style.flexGrow.value);
+        }
+
+        [Test]
+        public void CreateGUI_TreeViewIsNotADirectSplitViewChild_ItsWrapperIsTheFixedPane()
+        {
+            // TreeView resets its own flex-basis to 0 when added directly as a TwoPaneSplitView pane,
+            // collapsing it to zero width regardless of the split view's fixedPaneInitialDimension
+            // (confirmed by isolating a bare TreeView vs. a plain VisualElement as the fixed pane).
+            // TreeViewElement must therefore sit inside a plain wrapper that IS the split view's direct
+            // child, with the TreeView filling that wrapper instead.
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+
+            var directChildren = window.SplitView.Children().ToList();
+            Assert.IsFalse(directChildren.Contains(window.TreeViewElement),
+                "TreeView must not be a direct child of the split view.");
+
+            var treeWrapper = window.TreeViewElement.parent;
+            Assert.AreSame(window.SplitView, treeWrapper.parent);
+            Assert.AreEqual(1f, window.TreeViewElement.style.flexGrow.value);
+        }
+
+        [Test]
+        public void OnFeatureFileSelected_Null_ShowsPlaceholderPreview_EmptyScrollView()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+
+            window.OnFeatureFileSelected(null);
+
+            Assert.AreEqual(0, window.PreviewScrollView.childCount);
+        }
+
+        [Test]
+        public void OnFeatureFileSelected_FolderNode_ShowsPlaceholderPreview_EmptyScrollView()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+
+            var folderNode = new FeatureFileTreeNode("SomeFolder", assetPath: null);
+            window.OnFeatureFileSelected(folderNode);
+
+            Assert.AreEqual(0, window.PreviewScrollView.childCount);
+        }
+
+        [Test]
+        public void OnFeatureFileSelected_FileNode_RendersOneLabelPerLine_WithHighlighting()
+        {
+            var tempPath = Path.Combine(Path.GetTempPath(), $"pickle_browser_test_{Guid.NewGuid():N}.feature");
+            File.WriteAllText(tempPath, "Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p; // identity: let the node's AssetPath be the real temp file's absolute path
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                Assert.AreEqual(2, window.PreviewScrollView.childCount);
+                var firstLabel = (Label)window.PreviewScrollView[0];
+                Assert.IsTrue(firstLabel.enableRichText);
+                Assert.AreEqual(GherkinLineRenderer.ToRichText("Feature: X"), firstLabel.text);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void OnFeatureFileSelected_CrlfFile_NormalizesLineEndings_NoTrailingCarriageReturn_SingleTrailingBlankLineTrimmed()
+        {
+            var tempPath = WriteTempFeature("Feature: X\r\n  Scenario: Y\r\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                // Exactly 2 lines: the lone trailing CRLF is trimmed (not left as a spurious 3rd blank line),
+                // and neither rendered line carries a trailing '\r'.
+                Assert.AreEqual(2, window.PreviewScrollView.childCount);
+                Assert.AreEqual(GherkinLineRenderer.ToRichText("Feature: X"),
+                    ((Label)window.PreviewScrollView[0]).text);
+                Assert.AreEqual(GherkinLineRenderer.ToRichText("  Scenario: Y"),
+                    ((Label)window.PreviewScrollView[1]).text);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void DuplicateFilenames_DifferentFolders_PreviewTheirOwnDistinctContent()
+        {
+            var pathA = WriteTempFeature("Feature: A content\n");
+            var pathB = WriteTempFeature("Feature: B content\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("Dup.feature", pathA));
+                var textA = ((Label)window.PreviewScrollView[0]).text;
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("Dup.feature", pathB));
+                var textB = ((Label)window.PreviewScrollView[0]).text;
+
+                Assert.AreNotEqual(textA, textB);
+            }
+            finally
+            {
+                File.Delete(pathA);
+                File.Delete(pathB);
+            }
+        }
+
+        [Test]
+        public void RefreshTree_ZeroFeatureFiles_LeavesTreeEmpty_DoesNotThrow()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+
+            Assert.DoesNotThrow(() => window.RefreshTree());
+            CollectionAssert.IsEmpty(window.CurrentTreeRoots);
+        }
+
+        [Test]
+        public void RefreshTree_BeforeCreateGUI_DoesNotThrow()
+        {
+            var window = CreateWindow();
+
+            Assert.DoesNotThrow(() => window.RefreshTree());
+        }
+
+        [Test]
+        public void RefreshTree_PreservesSelectionByPath_AndReReadsPreviewContent()
+        {
+            var tempPath = WriteTempFeature("Feature: Original\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { tempPath };
+                window.ResolveAbsolutePath = p => p;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+                Assert.AreEqual(GherkinLineRenderer.ToRichText("Feature: Original"),
+                    ((Label)window.PreviewScrollView[0]).text);
+
+                // The file changed on disk (e.g. edited externally) between selection and refresh; the same
+                // asset path is still reported by discovery, so the selection should be preserved by path and
+                // the preview re-read to reflect the new content.
+                File.WriteAllText(tempPath, "Feature: Updated\n");
+                window.RefreshTree();
+
+                Assert.AreEqual(tempPath, window.SelectedNode?.AssetPath);
+                Assert.AreEqual(GherkinLineRenderer.ToRichText("Feature: Updated"),
+                    ((Label)window.PreviewScrollView[0]).text);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void RefreshTree_SelectedFileNoLongerPresent_ClearsSelectionAndPreview()
+        {
+            var tempPath = WriteTempFeature("Feature: Original\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { tempPath };
+                window.ResolveAbsolutePath = p => p;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+                Assert.AreEqual(1, window.PreviewScrollView.childCount);
+
+                // The file is gone from the next discovery result (deleted/moved).
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.RefreshTree();
+
+                Assert.IsNull(window.SelectedNode);
+                Assert.AreEqual(0, window.PreviewScrollView.childCount);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void ResolveAbsolutePath_Default_ResolvesVirtualPackagePath_ToExistingFile()
+        {
+            // Regression test for the Path.Combine(projectRoot, assetPath) bug: that only ever worked for an
+            // embedded package physically under the project's Packages/ folder. A registry/git/file: package
+            // (how this very package is installed in the test harness) lives outside the project root, under
+            // a virtual Packages/<name>/... asset path, so this test deliberately does NOT override
+            // ResolveAbsolutePath - it exercises the real default resolver.
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+
+            var absolutePath = window.ResolveAbsolutePath(
+                "Packages/com.hamersoft.pickle/Tests/Editor/Fixtures/SimpleFeature.feature");
+
+            Assert.IsTrue(File.Exists(absolutePath),
+                $"Default resolver produced a path that doesn't exist on disk: '{absolutePath}'");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void NvimButton_EnabledState_MirrorsCheckNvimAvailable(bool available)
+        {
+            var tempPath = WriteTempFeature("Feature: X\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.CheckNvimAvailable = () => available;
+                window.CreateGUI();
+
+                // A file must be selected first: NvimButton's enabled state is isFileSelected && cached
+                // availability, mirroring Edit/Reveal, not availability alone.
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                Assert.AreEqual(available, window.NvimButton.enabledSelf);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void NvimButton_StartsDisabled_EvenWhenAvailable_BeforeAnySelection()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CheckNvimAvailable = () => true;
+            window.CreateGUI();
+
+            Assert.IsFalse(window.NvimButton.enabledSelf);
+        }
+
+        [Test]
+        public void ActionButtons_DisabledState_NullOrFolderSelection()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+
+            window.OnFeatureFileSelected(new FeatureFileTreeNode("SomeFolder", assetPath: null));
+
+            Assert.IsFalse(window.EditButton.enabledSelf);
+            Assert.IsFalse(window.RevealButton.enabledSelf);
+            Assert.IsFalse(window.NvimButton.enabledSelf);
+        }
+
+        [Test]
+        public void ActionButtons_EnabledState_FileSelected()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.CheckNvimAvailable = () => true;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                Assert.IsTrue(window.EditButton.enabledSelf);
+                Assert.IsTrue(window.RevealButton.enabledSelf);
+                Assert.IsTrue(window.NvimButton.enabledSelf);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void NvimButtonClick_UsesBuiltCommand_ViaStartProcessSeam()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.CheckNvimAvailable = () => true;
+                string capturedFileName = null, capturedArgs = null;
+                window.StartProcess = (f, a) => { capturedFileName = f; capturedArgs = a; };
+                window.CreateGUI();
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                SimulateClick(window.NvimButton); // simulate the click
+
+                Assert.IsNotNull(capturedFileName);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void EditButtonClick_StaleSelection_FileDeletedSinceRefresh_DoesNotThrow()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n");
+            File.Delete(tempPath); // gone before the click
+
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.ResolveAbsolutePath = p => p;
+            window.CreateGUI();
+            window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+            Assert.DoesNotThrow(() => SimulateClick(window.EditButton));
+        }
+
+        [Test]
+        public void EditButtonClick_FolderSelected_DoesNotThrow()
+        {
+            // Real UI gates Edit/Reveal/Nvim off for a folder selection (buttons stay disabled), but this
+            // test's reflection-based SimulateClick bypasses that gating, exercising ResolveSelectedFileOrWarn's
+            // own guard directly: SelectedNode.AssetPath is null for a folder node, so without the
+            // "|| !SelectedNode.IsFile" guard this would call ResolveAbsolutePath(null).
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CreateGUI();
+            window.OnFeatureFileSelected(new FeatureFileTreeNode("SomeFolder", assetPath: null));
+
+            Assert.DoesNotThrow(() => SimulateClick(window.EditButton));
+        }
+
+        [Test]
+        public void NvimButtonClick_NoSelectionYet_DoesNotThrow()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.CheckNvimAvailable = () => true;
+            window.CreateGUI();
+
+            // NvimButton is disabled (nothing selected yet), but the reflection-based SimulateClick bypasses
+            // the disabled-button gating real pointer-event dispatch would apply, exactly like the other
+            // SimulateClick-based tests in this file; the click handler itself must still guard safely.
+            Assert.DoesNotThrow(() => SimulateClick(window.NvimButton));
+        }
+
+        // Clickable.Invoke(EventBase) is `protected` on this Unity version (it was public in the plan's
+        // assumed version), so the brief's exact `button.clickable.Invoke(null)` call doesn't compile here.
+        // Reflection is used to invoke that same protected method, which is otherwise exactly the call
+        // being tested below, to simulate a button click without going through real pointer-event dispatch.
+        private static void SimulateClick(Button button)
+        {
+            var invoke = typeof(Clickable).GetMethod("Invoke", BindingFlags.NonPublic | BindingFlags.Instance);
+            invoke.Invoke(button.clickable, new object[] { null });
+        }
+
+        // Mirrors the `Touch` helper pattern in Tests/Editor/Discovery/FeatureFileLocatorTests.cs: writes
+        // `contents` to a new temp "*.feature" file and returns its absolute path.
+        private static string WriteTempFeature(string contents)
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"pickle_browser_test_{Guid.NewGuid():N}.feature");
+            File.WriteAllText(path, contents);
+            return path;
+        }
+    }
+}
