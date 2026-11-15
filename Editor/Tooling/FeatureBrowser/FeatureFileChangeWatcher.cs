@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using UnityEditor;
 
 namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
@@ -16,7 +15,25 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
         /// </summary>
         internal static bool AnyFeatureFileTouched(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
         {
-            return imported.Concat(deleted).Concat(moved).Concat(movedFrom).Any(FeatureFileDiscovery.IsFeatureFile);
+            // Four plain loops instead of a LINQ Concat/Any chain: this runs on every asset-import
+            // batch (any asset change in the project at all), and Concat allocates a wrapper
+            // enumerable per call, chained three times, for what is otherwise a handful of string
+            // comparisons.
+            return AnyIsFeatureFile(imported) || AnyIsFeatureFile(deleted) || AnyIsFeatureFile(moved) ||
+                   AnyIsFeatureFile(movedFrom);
+        }
+
+        private static bool AnyIsFeatureFile(string[] paths)
+        {
+            foreach (var path in paths)
+            {
+                if (FeatureFileDiscovery.IsFeatureFile(path))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static void OnPostprocessAllAssets(string[] importedAssets, string[] deletedAssets, string[] movedAssets, string[] movedFromAssetPaths)
