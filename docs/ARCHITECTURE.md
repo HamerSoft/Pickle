@@ -108,7 +108,9 @@ This is where Pickle becomes real NUnit tests.
   be expanded, becomes one failing placeholder test instead of aborting the whole suite build.
   `PickleFeatureRun` lazily builds and caches one `StepRegistry`/`HookRegistry` pair per test
   assembly (scanning that assembly plus Pickle's own, for the built-in steps), for the lifetime of
-  the domain.
+  the domain on Mono. Under CoreCLR, where a recompile no longer tears down the whole domain, that
+  cache is cleared explicitly instead - see `ClearCacheOnCodeReload`/`[ClearCacheBetweenCodeLoads]`
+  and `docs/CORECLR_SUPPORT.md` topic #1.
 - **`ScenarioRunner.Run`** drives one case: runs before-hooks, then each step in order (matched via
   `StepRegistry.Match`, argument-bound via `ArgumentExtractor.Extract`, invoked and — if it returns
   an `IEnumerator` — pumped via `CoroutinePump`), then after-hooks, recording a `PickleScenarioResult`
