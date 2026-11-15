@@ -186,7 +186,7 @@ namespace HamerSoft.Pickle.Editor.Discovery
         /// already matches a valid binding unambiguously succeeds regardless of unrelated invalid definitions
         /// elsewhere in the assembly - one broken pattern must not fail every other scenario's steps too.
         /// </summary>
-        public StepBinding Match(string stepText)
+        public virtual StepBinding Match(string stepText)
         {
             var matches = _bindings.Where(b => b.Pattern.IsMatch(stepText)).ToList();
 

@@ -21,6 +21,18 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         [Then(@"^always fails$")] public void Check() => throw new AssertionException("never passes");
     }
 
+    /// <summary>Counts <see cref="Match"/> calls, to pin how many times Eventually's retry loop re-matches the inner step text.</summary>
+    class CountingStepRegistry : StepRegistry
+    {
+        public int MatchCalls;
+
+        public override StepBinding Match(string stepText)
+        {
+            MatchCalls++;
+            return base.Match(stepText);
+        }
+    }
+
     [TestFixture]
     public class EventuallyStepsTests
     {
@@ -36,6 +48,22 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             while (e.MoveNext()) clock.Now += 0.1f;
 
             Assert.AreEqual(3, FlakyThenPassingSteps.Attempts);
+        }
+
+        [Test]
+        public void Eventually_MatchesTheInnerStepBindingOnlyOnce_AcrossMultipleRetries()
+        {
+            FlakyThenPassingSteps.Attempts = 0;
+            var registry = new CountingStepRegistry();
+            registry.ScanAssembly(typeof(FlakyThenPassingSteps).Assembly);
+            var clock = new FakeClock();
+            var steps = new EventuallySteps(registry, new ScenarioContainer(), clock);
+
+            var e = steps.Eventually("the gate opens", 5);
+            while (e.MoveNext()) clock.Now += 0.1f;
+
+            Assert.AreEqual(3, FlakyThenPassingSteps.Attempts, "sanity check: the inner step actually retried");
+            Assert.AreEqual(1, registry.MatchCalls);
         }
 
         [Test]
