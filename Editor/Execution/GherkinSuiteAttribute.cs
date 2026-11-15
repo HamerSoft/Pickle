@@ -250,8 +250,8 @@ namespace HamerSoft.Pickle.Editor.Execution
                 var hooks = new HookRegistry();
                 foreach (var assembly in StepAssembliesFor(testAssembly))
                 {
-                    registry.ScanAssembly(assembly);
-                    hooks.ScanAssembly(assembly);
+                    registry.ScanAssembly(assembly, IsNotIgnored);
+                    hooks.ScanAssembly(assembly, IsNotIgnored);
                 }
 
                 var built = new StepAndHookRegistries(registry, hooks);
@@ -259,6 +259,8 @@ namespace HamerSoft.Pickle.Editor.Execution
                 return built;
             }
         }
+
+        static bool IsNotIgnored(Type type) => !type.IsDefined(typeof(PickleIgnoreAttribute), inherit: false);
 
         sealed class StepAndHookRegistries
         {
