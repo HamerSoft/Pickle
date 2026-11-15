@@ -31,6 +31,33 @@ namespace HamerSoft.Pickle.Editor.Discovery
         }
     }
 
+    /// <summary>
+    /// Thrown when a step's text matches no live binding, but does match one or more
+    /// <see cref="PickleDisabledAttribute"/>-disabled step definitions. Names each disabled definition and its reason,
+    /// instead of the generic <see cref="PickleMissingStepException"/>.
+    /// </summary>
+    public class PickleDisabledStepException : Exception
+    {
+        public PickleDisabledStepException(string stepText, IReadOnlyList<StepBinding> disabledBindings)
+            : base(BuildMessage(stepText, disabledBindings))
+        {
+            DisabledBindings = disabledBindings;
+        }
+
+        public IReadOnlyList<StepBinding> DisabledBindings { get; }
+
+        private static string BuildMessage(string stepText, IEnumerable<StepBinding> disabledBindings)
+        {
+            var sb = new StringBuilder();
+            sb.Append($"Step text \"{stepText}\" matches only disabled step definitions:");
+            foreach (var binding in disabledBindings)
+            {
+                sb.Append($"\n  - {binding.DeclaringType?.FullName}.{binding.Method.Name} (disabled: \"{AssemblyScanning.DisabledReason(binding.Method)}\")");
+            }
+            return sb.ToString();
+        }
+    }
+
     /// <summary>A step-definition method whose step attribute could not be read or whose pattern could not be compiled.</summary>
     public readonly struct InvalidStepDefinition
     {
@@ -87,6 +114,7 @@ namespace HamerSoft.Pickle.Editor.Discovery
     public class StepRegistry
     {
         private readonly List<StepBinding> _bindings = new List<StepBinding>();
+        private readonly List<StepBinding> _disabled = new List<StepBinding>();
         private readonly List<InvalidStepDefinition> _invalid = new List<InvalidStepDefinition>();
         private readonly HashSet<Assembly> _scannedAssemblies = new HashSet<Assembly>();
 
@@ -134,7 +162,11 @@ namespace HamerSoft.Pickle.Editor.Discovery
                 try
                 {
                     var compiled = attribute.Compiled;
-                    _bindings.Add(new StepBinding(compiled.Regex, method, compiled.ParameterTypeNames));
+                    var binding = new StepBinding(compiled.Regex, method, compiled.ParameterTypeNames);
+                    if (AssemblyScanning.DisabledReason(method) != null)
+                        _disabled.Add(binding);
+                    else
+                        _bindings.Add(binding);
                 }
                 catch (Exception e)
                 {
@@ -164,6 +196,12 @@ namespace HamerSoft.Pickle.Editor.Discovery
             if (matches.Count == 1)
             {
                 return matches[0];
+            }
+
+            var disabledMatches = _disabled.Where(b => b.Pattern.IsMatch(stepText)).ToList();
+            if (disabledMatches.Count > 0)
+            {
+                throw new PickleDisabledStepException(stepText, disabledMatches);
             }
 
             if (_invalid.Count > 0)

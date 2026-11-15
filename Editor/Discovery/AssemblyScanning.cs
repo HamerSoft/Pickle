@@ -18,6 +18,17 @@ namespace HamerSoft.Pickle.Editor.Discovery
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
         /// <summary>
+        /// The reason a method (or its declaring type) is disabled via <see cref="PickleDisabledAttribute"/>, or
+        /// <c>null</c> if neither carries one. A method's own attribute takes precedence over its class's.
+        /// </summary>
+        internal static string DisabledReason(MethodInfo method)
+        {
+            if (method.GetCustomAttribute<PickleDisabledAttribute>() is { } onMethod)
+                return onMethod.Reason;
+            return method.DeclaringType?.GetCustomAttribute<PickleDisabledAttribute>()?.Reason;
+        }
+
+        /// <summary>
         /// <see cref="Assembly.GetTypes"/> throws <see cref="ReflectionTypeLoadException"/> for the whole
         /// assembly the moment any single type in it fails to load (e.g. a platform-stripped dependency) - an
         /// assembly-wide failure would crash discovery for every feature file in it, contradicting the "one bad

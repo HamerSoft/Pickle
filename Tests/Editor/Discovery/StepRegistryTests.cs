@@ -24,6 +24,29 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         public void AlsoGivenGold(int amount) { }
     }
 
+    class StepsWithADisabledMethod
+    {
+        [Given(@"^a disabled thing happens$"), PickleDisabled("flaky, see JIRA-123")]
+        public void Disabled() { }
+
+        [Given(@"^a live thing happens$")]
+        public void Live() { }
+    }
+
+    [PickleDisabled("whole fixture retired")]
+    class StepsWithADisabledClass
+    {
+        [Given(@"^a class-disabled thing happens$")]
+        public void Method() { }
+    }
+
+    [PickleDisabled("class reason")]
+    class StepsWithAClassReasonAndAMethodOverride
+    {
+        [Given(@"^the overridden thing happens$"), PickleDisabled("method reason wins")]
+        public void Overridden() { }
+    }
+
     public class StepRegistryTests
     {
         [Test]
@@ -54,6 +77,68 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             var plain = new StepRegistry();
             plain.ScanAssembly(typeof(FakeSteps).Assembly);
             Assert.IsTrue(plain.Bindings.Any(b => b.DeclaringType == typeof(FakeSteps)));
+        }
+
+        [Test]
+        public void Match_ThrowsPickleDisabledStepException_WithTheReason_ForAMethodLevelDisabledStep()
+        {
+            var registry = new StepRegistry();
+            registry.ScanType(typeof(StepsWithADisabledMethod));
+
+            var thrown = Assert.Throws<PickleDisabledStepException>(() => registry.Match("a disabled thing happens"));
+            StringAssert.Contains("flaky, see JIRA-123", thrown.Message);
+            StringAssert.Contains(nameof(StepsWithADisabledMethod.Disabled), thrown.Message);
+        }
+
+        [Test]
+        public void Match_StillMatchesTheLiveStep_OnATypeWithOneDisabledMethod()
+        {
+            var registry = new StepRegistry();
+            registry.ScanType(typeof(StepsWithADisabledMethod));
+
+            var binding = registry.Match("a live thing happens");
+            Assert.AreEqual(nameof(StepsWithADisabledMethod.Live), binding.Method.Name);
+        }
+
+        [Test]
+        public void Match_ThrowsPickleDisabledStepException_ForEveryMethod_OnAClassLevelDisabledType()
+        {
+            var registry = new StepRegistry();
+            registry.ScanType(typeof(StepsWithADisabledClass));
+
+            var thrown = Assert.Throws<PickleDisabledStepException>(() => registry.Match("a class-disabled thing happens"));
+            StringAssert.Contains("whole fixture retired", thrown.Message);
+        }
+
+        [Test]
+        public void DisabledStep_IsNeverInBindings()
+        {
+            var registry = new StepRegistry();
+            registry.ScanType(typeof(StepsWithADisabledMethod));
+
+            Assert.IsFalse(registry.Bindings.Any(b => b.Method.Name == nameof(StepsWithADisabledMethod.Disabled)));
+        }
+
+        [Test]
+        public void Match_WithAMalformedPatternOnADisabledStep_StillReportsItAsInvalid()
+        {
+            var type = EmitDisabledStepClassWithAMalformedPattern();
+            var registry = new StepRegistry();
+            registry.ScanType(type);
+
+            var invalid = registry.InvalidDefinitions.Single();
+            Assert.AreEqual("Broken", invalid.Method.Name);
+        }
+
+        [Test]
+        public void Match_UsesTheMethodsOwnReason_WhenBothTheMethodAndItsClassAreDisabled()
+        {
+            var registry = new StepRegistry();
+            registry.ScanType(typeof(StepsWithAClassReasonAndAMethodOverride));
+
+            var thrown = Assert.Throws<PickleDisabledStepException>(() => registry.Match("the overridden thing happens"));
+            StringAssert.Contains("method reason wins", thrown.Message);
+            StringAssert.DoesNotContain("class reason", thrown.Message);
         }
 
         [Test]
@@ -130,6 +215,25 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
                 builder.GetILGenerator().Emit(OpCodes.Ret);
                 builder.SetCustomAttribute(new CustomAttributeBuilder(given, new object[] { pattern }));
             }
+            return type.CreateType();
+        }
+
+        /// <summary>A disabled step class with a malformed pattern, built fresh so the broken pattern never sits in this test assembly.</summary>
+        static Type EmitDisabledStepClassWithAMalformedPattern()
+        {
+            var name = new AssemblyName("PickleDynamicDisabled_" + Guid.NewGuid().ToString("N"));
+            var assembly = AssemblyBuilder.DefineDynamicAssembly(name, AssemblyBuilderAccess.Run);
+            var module = assembly.DefineDynamicModule(name.Name);
+            var type = module.DefineType("DisabledDynamicSteps", TypeAttributes.Public | TypeAttributes.Class);
+            type.DefineDefaultConstructor(MethodAttributes.Public);
+            var disabled = typeof(PickleDisabledAttribute).GetConstructor(new[] { typeof(string) });
+            type.SetCustomAttribute(new CustomAttributeBuilder(disabled, new object[] { "broken on purpose" }));
+
+            var builder = type.DefineMethod("Broken", MethodAttributes.Public, typeof(void), Type.EmptyTypes);
+            builder.GetILGenerator().Emit(OpCodes.Ret);
+            var given = typeof(GivenAttribute).GetConstructor(new[] { typeof(string) });
+            builder.SetCustomAttribute(new CustomAttributeBuilder(given, new object[] { "a dynamic broken {int step" }));
+
             return type.CreateType();
         }
     }
