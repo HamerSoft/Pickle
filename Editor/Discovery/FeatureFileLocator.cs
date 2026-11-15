@@ -84,9 +84,8 @@ namespace HamerSoft.Pickle.Editor.Discovery
 
         private static bool IsAssemblyRoot(string folder)
         {
-            const string searchPattern = "*.asmdef";
-            return Directory.EnumerateFiles(folder, searchPattern, SearchOption.TopDirectoryOnly).Any()
-                   || Directory.EnumerateFiles(folder, searchPattern, SearchOption.TopDirectoryOnly).Any();
+            return Directory.EnumerateFiles(folder, "*.asmdef", SearchOption.TopDirectoryOnly).Any()
+                   || Directory.EnumerateFiles(folder, "*.asmref", SearchOption.TopDirectoryOnly).Any();
         }
 
         private static string AssemblyFolder(Assembly assembly)
