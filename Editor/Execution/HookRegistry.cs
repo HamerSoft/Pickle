@@ -51,8 +51,22 @@ namespace HamerSoft.Pickle.Editor.Execution
             AssemblyScanning.ScanAssemblyMethods(asm, _scannedAssemblies, ScanMethod, includeType);
         }
 
+        /// <summary>Adds every <see cref="BeforeScenarioAttribute"/>/<see cref="AfterScenarioAttribute"/> method declared on <paramref name="type"/>.</summary>
+        public void ScanType(Type type)
+        {
+            foreach (var method in type.GetMethods(AssemblyScanning.METHOD_FLAGS))
+            {
+                ScanMethod(method);
+            }
+        }
+
         private void ScanMethod(MethodInfo method)
         {
+            if (AssemblyScanning.DisabledReason(method) != null)
+            {
+                return;
+            }
+
             if (method.IsDefined(typeof(BeforeScenarioAttribute), inherit: false))
             {
                 _beforeHooks.Add(method);

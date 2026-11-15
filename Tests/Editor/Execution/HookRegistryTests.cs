@@ -15,6 +15,21 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         [AfterScenario] public void After() => Calls.Add("after");
     }
 
+    class HooksWithADisabledMethod
+    {
+        public static List<string> Calls = new();
+        [BeforeScenario, PickleDisabled("broken on purpose")] public void DisabledBefore() => Calls.Add("disabled-before");
+        [BeforeScenario] public void LiveBefore() => Calls.Add("live-before");
+    }
+
+    [PickleDisabled("whole fixture retired")]
+    class HooksWithADisabledClass
+    {
+        public static List<string> Calls = new();
+        [BeforeScenario] public void Before() => Calls.Add("before");
+        [AfterScenario] public void After() => Calls.Add("after");
+    }
+
     [TestFixture]
     public class HookRegistryTests
     {
@@ -43,6 +58,34 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             while (e.MoveNext()) { }
 
             Assert.IsEmpty(FakeHooks.Calls);
+        }
+
+        [Test]
+        public void ScanAssembly_SkipsAMethodLevelDisabledHook_ButStillRunsTheLiveOne()
+        {
+            HooksWithADisabledMethod.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(HooksWithADisabledMethod));
+
+            var e = registry.RunBeforeScenario(new ScenarioContainer());
+            while (e.MoveNext()) { }
+
+            Assert.AreEqual(new[] { "live-before" }, HooksWithADisabledMethod.Calls);
+        }
+
+        [Test]
+        public void ScanAssembly_SkipsEveryHook_OnAClassLevelDisabledType()
+        {
+            HooksWithADisabledClass.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(HooksWithADisabledClass));
+
+            var before = registry.RunBeforeScenario(new ScenarioContainer());
+            while (before.MoveNext()) { }
+            var after = registry.RunAfterScenario(new ScenarioContainer());
+            while (after.MoveNext()) { }
+
+            Assert.IsEmpty(HooksWithADisabledClass.Calls);
         }
 
         [Test]
