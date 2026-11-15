@@ -20,10 +20,13 @@ under CoreCLR, the `CreateInstance` call would likely throw.
 project `~/Projects/Unity/Pickle7Plus`): the static constructor did *not* crash there -
 a clean 166/166 EditMode run produced zero exceptions. That's not a guarantee for future
 stable releases, and the guide's own risk is real, so applying the defensive fix anyway.
-Fix in progress on branch `feat/core-clr-support`: defer the `CreateInstance<TestRunnerApi>()`
-+ `RegisterCallbacks` call out of the static constructor into a method scheduled via
-`EditorApplication.delayCall`, which answers the open question below directly. See
-`docs/superpowers/plans/2026-11-15-coreclr-support.md` (Task 4).
+**Fixed** in commit `64a612e` on branch `feat/core-clr-support`: deferred the
+`CreateInstance<TestRunnerApi>()` + `RegisterCallbacks` call out of the static constructor
+into a method scheduled via `EditorApplication.delayCall`, answering the open question
+below directly. Universal fix, no `#if` needed - harmless on Mono too. Verified: full
+EditMode suite green on both installs, and `Logs/pickle-report.txt` confirmed freshly
+written after a real run on both, proving the deferred registration still fires in time
+for `RunFinished`. See `docs/superpowers/plans/2026-11-15-coreclr-support.md` (Task 4).
 
 ## Open Questions
 
