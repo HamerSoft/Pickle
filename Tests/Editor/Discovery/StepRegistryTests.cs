@@ -43,6 +43,15 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         }
 
         [Test]
+        public void ScanAssembly_WithAnIncludeTypeFilter_ExcludesBindingsFromFilteredOutTypes()
+        {
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(FakeSteps).Assembly, t => t != typeof(FakeSteps));
+
+            Assert.IsFalse(registry.Bindings.Any(b => b.DeclaringType == typeof(FakeSteps)));
+        }
+
+        [Test]
         public void Match_ThrowsPickleAmbiguousStepException_WhenTwoBindingsMatch()
         {
             var registry = new StepRegistry();

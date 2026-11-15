@@ -38,11 +38,15 @@ namespace HamerSoft.Pickle.Editor.Discovery
 
         /// <summary>
         /// Invokes <paramref name="onMethod"/> for every method matching <see cref="METHOD_FLAGS"/>, across every
-        /// loadable type in <paramref name="assembly"/>. Scanning the same assembly twice against the same
-        /// <paramref name="scanned"/> set has no additional effect; <paramref name="scanned"/> is the caller's
-        /// own field, so independent callers (e.g. separate registries) never share dedup state.
+        /// loadable type in <paramref name="assembly"/> that <paramref name="includeType"/> accepts (or every type,
+        /// when <paramref name="includeType"/> is <c>null</c>). Scanning the same assembly twice against the same
+        /// <paramref name="scanned"/> set has no additional effect - including with a different
+        /// <paramref name="includeType"/>, since the dedup guard is keyed on the assembly alone, before any filter
+        /// runs; <paramref name="scanned"/> is the caller's own field, so independent callers (e.g. separate
+        /// registries) never share dedup state.
         /// </summary>
-        internal static void ScanAssemblyMethods(Assembly assembly, HashSet<Assembly> scanned, Action<MethodInfo> onMethod)
+        internal static void ScanAssemblyMethods(Assembly assembly, HashSet<Assembly> scanned, Action<MethodInfo> onMethod,
+            Func<Type, bool> includeType = null)
         {
             if (!scanned.Add(assembly))
             {
@@ -51,6 +55,11 @@ namespace HamerSoft.Pickle.Editor.Discovery
 
             foreach (var type in LoadableTypes(assembly))
             {
+                if (includeType != null && !includeType(type))
+                {
+                    continue;
+                }
+
                 foreach (var method in type.GetMethods(METHOD_FLAGS))
                 {
                     onMethod(method);

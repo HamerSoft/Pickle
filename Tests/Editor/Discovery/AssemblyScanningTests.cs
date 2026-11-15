@@ -47,6 +47,44 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             Assert.AreEqual(2, callCount);
         }
 
+        [Test]
+        public void ScanAssemblyMethods_SkipsTypes_ExcludedByTheIncludeTypeFilter()
+        {
+            var assembly = EmitAssembly(("TypeA", new[] { "MethodOne" }), ("TypeB", new[] { "MethodTwo" }));
+            var seen = new List<string>();
+
+            AssemblyScanning.ScanAssemblyMethods(assembly, new HashSet<Assembly>(), m => seen.Add(m.Name),
+                t => t.Name != "TypeB");
+
+            Assert.AreEqual(new[] { "MethodOne" }, seen);
+        }
+
+        [Test]
+        public void ScanAssemblyMethods_WithNoIncludeTypeFilter_VisitsEveryType()
+        {
+            var assembly = EmitAssembly(("TypeA", new[] { "MethodOne" }), ("TypeB", new[] { "MethodTwo" }));
+            var seen = new List<string>();
+
+            AssemblyScanning.ScanAssemblyMethods(assembly, new HashSet<Assembly>(), m => seen.Add(m.Name));
+
+            CollectionAssert.AreEquivalent(new[] { "MethodOne", "MethodTwo" }, seen);
+        }
+
+        [Test]
+        public void ScanAssemblyMethods_SecondCall_IgnoresADifferentIncludeTypeFilter_BecauseTheAssemblyIsAlreadyDeduped()
+        {
+            // Pins existing, intentional dedup behavior: the HashSet guard is keyed on the assembly alone, so a
+            // second call's filter (or lack of one) never gets a chance to run once the first call has scanned it.
+            var assembly = EmitAssembly(("TypeA", new[] { "MethodOne" }), ("TypeB", new[] { "MethodTwo" }));
+            var scanned = new HashSet<Assembly>();
+            var seen = new List<string>();
+
+            AssemblyScanning.ScanAssemblyMethods(assembly, scanned, m => seen.Add(m.Name), t => t.Name != "TypeB");
+            AssemblyScanning.ScanAssemblyMethods(assembly, scanned, m => seen.Add(m.Name));
+
+            Assert.AreEqual(new[] { "MethodOne" }, seen);
+        }
+
         static Assembly EmitAssembly(params (string typeName, string[] methodNames)[] types)
         {
             var name = new AssemblyName("PickleDynamicScan_" + Guid.NewGuid().ToString("N"));

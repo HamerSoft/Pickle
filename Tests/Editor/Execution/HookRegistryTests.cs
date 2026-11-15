@@ -32,6 +32,19 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void ScanAssembly_WithAnIncludeTypeFilter_ExcludesHooksFromFilteredOutTypes()
+        {
+            FakeHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanAssembly(typeof(FakeHooks).Assembly, t => t != typeof(FakeHooks));
+
+            var e = registry.RunBeforeScenario(new ScenarioContainer());
+            while (e.MoveNext()) { }
+
+            Assert.IsEmpty(FakeHooks.Calls);
+        }
+
+        [Test]
         public void RunBeforeScenario_RethrowsAHooksOwnException_NotAReflectionWrapper()
         {
             var registry = new HookRegistry();

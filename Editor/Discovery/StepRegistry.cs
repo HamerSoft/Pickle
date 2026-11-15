@@ -97,13 +97,14 @@ namespace HamerSoft.Pickle.Editor.Discovery
         public IReadOnlyList<InvalidStepDefinition> InvalidDefinitions => _invalid;
 
         /// <summary>
-        /// Adds a binding for every <see cref="StepAttribute"/> method in the assembly.
+        /// Adds a binding for every <see cref="StepAttribute"/> method in the assembly, on a type <paramref name="includeType"/>
+        /// accepts (or every type, when <paramref name="includeType"/> is <c>null</c>).
         /// Scanning the same assembly twice has no additional effect. A method with a malformed pattern does not
         /// abort the scan: it is recorded in <see cref="InvalidDefinitions"/> and the scan carries on.
         /// </summary>
-        public void ScanAssembly(Assembly asm)
+        public void ScanAssembly(Assembly asm, Func<Type, bool> includeType = null)
         {
-            AssemblyScanning.ScanAssemblyMethods(asm, _scannedAssemblies, ScanMethod);
+            AssemblyScanning.ScanAssemblyMethods(asm, _scannedAssemblies, ScanMethod, includeType);
         }
 
         /// <summary>Adds a binding for every <see cref="StepAttribute"/> method declared on <paramref name="type"/>.</summary>
