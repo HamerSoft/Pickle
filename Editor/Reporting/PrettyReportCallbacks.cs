@@ -22,6 +22,14 @@ namespace HamerSoft.Pickle.Editor.Reporting
 
         static PrettyReportCallbacks()
         {
+            // CreateInstance<TestRunnerApi>() is main-thread-only, and a static constructor's own thread is no
+            // longer guaranteed to be the main thread under CoreCLR (see docs/CORECLR_SUPPORT.md topic #2).
+            // EditorApplication.delayCall always runs on the main thread.
+            EditorApplication.delayCall += RegisterCallbacks;
+        }
+
+        private static void RegisterCallbacks()
+        {
             var api = ScriptableObject.CreateInstance<TestRunnerApi>();
             api.RegisterCallbacks(new Callbacks());
         }
