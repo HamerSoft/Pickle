@@ -11,6 +11,9 @@ using NUnit.Framework;
 using NUnit.Framework.Interfaces;
 using NUnit.Framework.Internal;
 using NUnit.Framework.Internal.Builders;
+#if UNITY_7000_0_OR_NEWER
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace HamerSoft.Pickle.Editor.Execution
 {
@@ -197,12 +200,27 @@ namespace HamerSoft.Pickle.Editor.Execution
     /// Everything one feature file's scenario tests share: its name for reporting, and the step/hook registries
     /// for the test assembly. The registries are built lazily on the first scenario run (so building the test tree
     /// stays cheap) and then cached per assembly for the lifetime of the domain - every feature file of an assembly
-    /// shares one scan. Unity rebuilds the domain on every recompile, which is the natural invalidation point.
+    /// shares one scan. On Mono, Unity rebuilds the whole domain on every recompile, which is the natural
+    /// invalidation point. Under CoreCLR a recompile no longer does that, so <see cref="ClearCacheOnCodeReload"/>
+    /// stands in for it there.
     /// </summary>
-    public sealed class PickleFeatureRun
+    // partial: required by [ClearCacheBetweenCodeLoads]'s code generator (Unity analyzer UAC0031), even though
+    // this class has no other part - harmless on Mono, where the attribute doesn't exist at all.
+    public sealed partial class PickleFeatureRun
     {
         static readonly object CacheLock = new object();
         static readonly Dictionary<Assembly, StepAndHookRegistries> Cache = new Dictionary<Assembly, StepAndHookRegistries>();
+
+#if UNITY_7000_0_OR_NEWER
+        [ClearCacheBetweenCodeLoads]
+        static void ClearCacheOnCodeReload()
+        {
+            lock (CacheLock)
+            {
+                Cache.Clear();
+            }
+        }
+#endif
 
         readonly Assembly _stepAssembly;
         StepAndHookRegistries _registries;
