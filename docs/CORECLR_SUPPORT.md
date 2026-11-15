@@ -89,16 +89,20 @@ called on background threads instead."* If this one fires off the main thread un
 `CreateInstance` call would likely throw.
 
 **Empirical note:** tested against `7000.0.0a12` directly - the static constructor did *not* run
-off the main thread there (a clean 168/168 EditMode run, zero exceptions). That's not a guarantee
-for future stable releases, and the guide's own risk is real, so the defensive fix was applied
-anyway.
+off the main thread there (a clean EditMode run, zero exceptions). That's not a guarantee for
+future stable releases, and the guide's own risk is real, so the defensive fix was applied anyway.
 
-**Fix (commit `64a612e`):** the actual `CreateInstance<TestRunnerApi>()` + `RegisterCallbacks`
-call moved out of the static constructor into a method scheduled via `EditorApplication.delayCall`,
-which Unity always runs on the main thread. Universal fix, no `#if` - harmless on Mono too.
-Verified: full EditMode suite green on both installs, and `Logs/pickle-report.txt` confirmed
-freshly written after a real run on both, proving the deferred registration still fires in time
-for `RunFinished`.
+**Fix (commit `64a612e`, revised after review):** the first version deferred the
+`CreateInstance<TestRunnerApi>()` + `RegisterCallbacks` call via `EditorApplication.delayCall`
+from the static constructor - final review correctly flagged that `delayCall +=` is itself a
+non-atomic static-field mutation, so if the constructor really did run off-thread, that line
+wasn't safe either, and the one-tick delay's interaction with Play Mode's own reloads was never
+exercised. Replaced with `[InitializeOnLoadMethod]` instead: Unity invokes it directly, on the
+main thread, once per domain load (including Play Mode's reloads) - no static constructor
+timing involved at all, no deferred-callback race. `[InitializeOnLoad]` is no longer needed on
+the class and was removed. Verified: full EditMode *and* PlayMode suites green on both installs
+(EditMode 166/166 on `2022.3.16f1`, 168/168 on `7000.0.0a12`; PlayMode 6/6 and 4/4), and
+`Logs/pickle-report.txt` confirmed freshly written after a real EditMode run on both installs.
 
 ### 3. `ScenarioRunner`'s pending-cleanup statics could capture stale state across a mid-run recompile (Fixed)
 
