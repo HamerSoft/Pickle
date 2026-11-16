@@ -2,6 +2,9 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+#if UNITY_7000_0_OR_NEWER
+using System.Reflection;
+#endif
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Execution;
 using HamerSoft.Pickle.Editor.Parsing;
@@ -185,6 +188,21 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             Assert.AreEqual(new[] { "after" }, ExplicitHooks.Calls, "nothing pending any more: no-op");
             CollectionAssert.IsEmpty(ReportAccumulator.Drain());
         }
+
+#if UNITY_7000_0_OR_NEWER
+        [Test]
+        public void ClearPendingCleanupOnCodeReload_ClearsPendingState_SoRunPendingCleanupBecomesANoOp()
+        {
+            StartAndAbandon(ExplicitHooks.Registry(null, nameof(ExplicitHooks.RecordingAfter)));
+
+            var clear = typeof(ScenarioRunner).GetMethod("ClearPendingCleanupOnCodeReload", BindingFlags.NonPublic | BindingFlags.Static);
+            clear.Invoke(null, null);
+
+            ScenarioRunner.RunPendingCleanup();
+            CollectionAssert.IsEmpty(ExplicitHooks.Calls, "the pending scenario's after-hook must not run: the reload hook already cleared it");
+            CollectionAssert.IsEmpty(ReportAccumulator.Drain());
+        }
+#endif
 
         [Test]
         public void RunPendingCleanupFor_OnlyCleansUpTheScenarioOfTheNamedTest()

@@ -5,6 +5,9 @@ using System.Runtime.ExceptionServices;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Reporting;
 using UnityEngine;
+#if UNITY_7000_0_OR_NEWER
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace HamerSoft.Pickle.Editor.Execution
 {
@@ -26,7 +29,9 @@ namespace HamerSoft.Pickle.Editor.Execution
     /// run), otherwise the first failing step. An after-hook failure is rethrown only when nothing failed before
     /// it; otherwise it is recorded in the report alongside the original failure, which is left untouched.</para>
     /// </remarks>
-    public static class ScenarioRunner
+    // partial: required by [ClearCacheBetweenCodeLoads]'s code generator (Unity analyzer UAC0031), even though
+    // this class has no other part - harmless on Mono, where the attribute doesn't exist at all.
+    public static partial class ScenarioRunner
     {
         /// <summary>Prefix of the report entry for a failed before-scenario hook ("[BeforeScenario] Type.Method").</summary>
         private const string BEFORE_HOOK_PREFIX = "[BeforeScenario] ";
@@ -50,6 +55,15 @@ namespace HamerSoft.Pickle.Editor.Execution
         // FullName of the NUnit test that was running the pending scenario (null if unknown), so a test-finished
         // callback only ever cleans up its own test's scenario, never one that is still live.
         private static string _pendingOwner;
+
+#if UNITY_7000_0_OR_NEWER
+        [ClearCacheBetweenCodeLoads]
+        static void ClearPendingCleanupOnCodeReload()
+        {
+            _pendingCleanup = null;
+            _pendingOwner = null;
+        }
+#endif
 
         public static IEnumerator Run(PickleScenarioCase scenarioCase, string featureName, StepRegistry registry,
             ScenarioContainer container, HookRegistry hooks)

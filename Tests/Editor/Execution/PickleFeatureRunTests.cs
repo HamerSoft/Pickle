@@ -20,6 +20,24 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             Assert.IsTrue(run.Registry.Bindings.Any(b => b.DeclaringType.Name == "LiveSteps"));
         }
 
+#if UNITY_7000_0_OR_NEWER
+        [Test]
+        public void ClearCacheOnCodeReload_EmptiesTheSharedCache()
+        {
+            var assembly = EmitAssemblyWithOneIgnoredAndOneLiveStepClass();
+            _ = new PickleFeatureRun("F", assembly).Registry; // populates PickleFeatureRun.Cache for this assembly
+
+            var cacheField = typeof(PickleFeatureRun).GetField("Cache", BindingFlags.NonPublic | BindingFlags.Static);
+            var cache = (System.Collections.IDictionary)cacheField.GetValue(null);
+            Assert.Greater(cache.Count, 0, "sanity check: the cache was actually populated");
+
+            var clear = typeof(PickleFeatureRun).GetMethod("ClearCacheOnCodeReload", BindingFlags.NonPublic | BindingFlags.Static);
+            clear.Invoke(null, null);
+
+            Assert.AreEqual(0, cache.Count);
+        }
+#endif
+
         static Assembly EmitAssemblyWithOneIgnoredAndOneLiveStepClass()
         {
             var name = new AssemblyName("PickleDynamicIgnore_" + Guid.NewGuid().ToString("N"));

@@ -21,7 +21,11 @@ namespace HamerSoft.Pickle.Editor.Tooling
             var icon = EditorGUIUtility.FindTexture("DefaultAsset Icon");
             var action = ScriptableObject.CreateInstance<CreateFeatureFileAction>();
             var targetPath = Path.Combine(GetTargetFolder(), DefaultFileName).Replace('\\', '/');
+#if UNITY_7000_0_OR_NEWER
+            ProjectWindowUtil.StartNameEditingIfProjectWindowExists(default(EntityId), action, targetPath, icon, null);
+#else
             ProjectWindowUtil.StartNameEditingIfProjectWindowExists(0, action, targetPath, icon, null);
+#endif
         }
 
         /// <summary>
@@ -47,15 +51,25 @@ namespace HamerSoft.Pickle.Editor.Tooling
             return $"Feature: {featureName}\n\n  Scenario: \n    Given \n";
         }
 
+        private static void CreateAsset(string pathName)
+        {
+            var featureName = Path.GetFileNameWithoutExtension(pathName);
+            File.WriteAllText(pathName, BuildContent(featureName));
+            AssetDatabase.ImportAsset(pathName);
+            ProjectWindowUtil.ShowCreatedAsset(AssetDatabase.LoadAssetAtPath<Object>(pathName));
+        }
+
+#if UNITY_7000_0_OR_NEWER
+        // EndNameEditAction/int instanceId are error-level obsolete under Unity 7; this is their replacement.
+        private class CreateFeatureFileAction : AssetCreationEndAction
+        {
+            public override void Action(EntityId entityId, string pathName, string resourceFile) => CreateAsset(pathName);
+        }
+#else
         private class CreateFeatureFileAction : EndNameEditAction
         {
-            public override void Action(int instanceId, string pathName, string resourceFile)
-            {
-                var featureName = Path.GetFileNameWithoutExtension(pathName);
-                File.WriteAllText(pathName, BuildContent(featureName));
-                AssetDatabase.ImportAsset(pathName);
-                ProjectWindowUtil.ShowCreatedAsset(AssetDatabase.LoadAssetAtPath<Object>(pathName));
-            }
+            public override void Action(int instanceId, string pathName, string resourceFile) => CreateAsset(pathName);
         }
+#endif
     }
 }
