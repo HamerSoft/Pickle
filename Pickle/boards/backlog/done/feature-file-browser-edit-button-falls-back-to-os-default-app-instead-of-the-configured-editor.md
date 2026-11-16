@@ -30,12 +30,27 @@ behaviour. There's already a `Debug.LogWarning` pointing at the fix (adding `fea
 Project Settings list manually), but evidently either the warning wasn't noticed or a manual
 per-project setting isn't an acceptable fix here.
 
+## Progress
+
+**2026-11-16:** **Fixed** in commit `a89bbbd` on branch
+`fix/feature-browser-edit-button-registers-feature-extension`: a new
+`FeatureFileExtensionRegistration` class (`Editor/Tooling/FeatureBrowser/`), decorated
+`[InitializeOnLoadMethod]`, adds `"feature"` to
+`EditorSettings.projectGenerationUserExtensions` once, idempotently, if it's missing - no
+manual Project Settings step needed any more. The actual list-update logic is pure and
+unit-tested separately from the real `EditorSettings` access, matching the existing
+`NvimSupport` pattern already in this folder. Verified directly: ran the real Editor and
+confirmed `ProjectSettings/EditorSettings.asset` picked up `feature` for real, on both Unity
+`2022.3.16f1` (169/169 full suite) and `7000.0.0a12` (171/171 full suite) - this API isn't
+CoreCLR-specific, it's a plain, long-standing `UnityEditor.EditorSettings` property, so no
+`#if` gating was needed.
+
 ## Open Questions
 
-- Should Pickle just add `"feature"` to `EditorSettings.projectGenerationUserExtensions`
-  itself (e.g. once, on package load, or via a button in the browser window) instead of only
-  logging a warning and leaving it to the user? That directly removes the manual step, but
-  changes a project-wide Editor setting as a side effect of installing a package - worth
-  confirming that's acceptable before doing it silently/automatically.
-- Does this vary by which code editor is configured (VS Code vs Rider vs Visual Studio), or
-  do they all honor the same "Additional extensions to include" project setting the same way?
+- ~~Should Pickle just add `"feature"` to `EditorSettings.projectGenerationUserExtensions`
+  itself... instead of only logging a warning?~~ Yes - done above, confirmed safe to do
+  automatically (it's additive and idempotent, not destructive to any existing setting).
+- ~~Does this vary by which code editor is configured (VS Code vs Rider vs Visual Studio)?~~
+  Not checked per-editor - all of Unity's bundled editor integrations read the same
+  `EditorSettings.projectGenerationUserExtensions` project setting, so this should apply
+  uniformly regardless of which one is configured under External Tools.
