@@ -32,8 +32,18 @@ Runner tree next to your regular tests.
 ## Requirements
 
 - Unity 2021.3 or later.
+- Works on both of Unity's scripting runtimes: Mono and the newer CoreCLR.
 - Depends on `com.unity.nuget.newtonsoft-json` and `com.unity.nuget.mono-cecil` (resolved
   automatically by Package Manager).
+
+## A note on CoreCLR
+
+Unity's CoreCLR runtime changes one thing worth knowing about if you write step or hook
+classes with static state: a script recompile no longer resets every static field for free
+the way Mono's full domain reload used to. If a step class keeps a static counter, cache, or
+flag that you expect to come back empty after editing code, it won't anymore - reset it
+yourself (a `[SetUp]`/`[TearDown]`, or a `BeforeScenario`/`AfterScenario` hook, works fine)
+rather than relying on a recompile to do it for you.
 
 ## Installation
 
@@ -114,8 +124,8 @@ waits for it to rotate. It's a complete, working reference for everything above.
   decisions, and known Phase 1 limitations.
 - [`docs/TEST_DISCOVERY.md`](docs/TEST_DISCOVERY.md) — a walkthrough of what happens between
   writing a `.feature` file and seeing a result in the Test Runner window.
-- [`docs/CORECLR_SUPPORT.md`](docs/CORECLR_SUPPORT.md) — tracking Pickle's compatibility with
-  Unity's upcoming CoreCLR scripting runtime.
+- [`docs/CORECLR_SUPPORT.md`](docs/CORECLR_SUPPORT.md) — how Pickle itself handles Unity's
+  CoreCLR scripting runtime internally, and what's been verified against it.
 
 ## License
 
