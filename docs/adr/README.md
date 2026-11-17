@@ -32,3 +32,4 @@ kind of record and don't belong here.
 | [0011](0011-composition-over-inheritance-for-shared-scan-logic.md) | Prefer composition over inheritance for shared behavior between sibling types | Accepted |
 | [0012](0012-exception-message-as-the-single-failure-surface.md) | Thread failure detail through `Exception.Message` once, not per reporting surface | Accepted |
 | [0013](0013-ui-toolkit-only-for-editor-windows.md) | New Editor windows are UI Toolkit only, no legacy IMGUI | Accepted |
+| [0014](0014-tag-scoped-hooks.md) | Tag-scoped BeforeScenario/AfterScenario hooks | Accepted |
