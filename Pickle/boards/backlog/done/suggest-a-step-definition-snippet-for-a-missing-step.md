@@ -44,8 +44,11 @@ hand-rolled heuristic. `And`/`But` steps are resolved to their real preceding
 `Given`/`When`/`Then` in `ScenarioStepListBuilder` before a snippet is built, since there's no
 `[And]`/`[But]` attribute. Full design/decision record:
 `docs/superpowers/specs/2026-11-17-missing-step-snippet-design.md` and
-`docs/superpowers/plans/2026-11-17-missing-step-snippet.md`. Verified: 185/185 EditMode,
-6/6 PlayMode, plus a fresh whole-branch review (opus) with no Critical findings.
+`docs/superpowers/plans/2026-11-17-missing-step-snippet.md`. Verified on both
+Unity `2022.3.16f1` (Mono: 185/185 EditMode, 6/6 PlayMode) and `7000.0.0a12` (CoreCLR:
+187/187 EditMode - two more tests are `UNITY_7000_0_OR_NEWER`-gated and don't compile
+under Mono - 6/6 PlayMode), plus a fresh whole-branch review (opus) with no Critical
+findings.
 
 Not included - the generator never adds a trailing `PickleDataTable`/doc-string parameter
 for a missing step that carries one (`ArgumentExtractor` supports it, but it's outside what
