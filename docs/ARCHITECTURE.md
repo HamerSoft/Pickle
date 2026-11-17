@@ -60,6 +60,12 @@ regex-only syntax (`\d`, `.*`, `(?:...)`, etc.) that a Cucumber Expression would
 regex is anchored at both ends if it isn't already, so it must match a step's full text exactly like
 a Cucumber Expression does.
 
+A consumer can also register a custom named parameter type, alongside the four built-ins, with its
+own converter: either via a `[ParameterType(name, pattern)]` static method discovered by assembly
+scanning, or via `ParameterTypes.Register<T>(name, pattern, converter)`. Both feed the same registry
+inside `StepPatternCompiler`. `ArgumentExtractor` uses a registered converter for that type's capture,
+and falls back to `Convert.ChangeType` for built-ins and raw-regex captures. See ADR 0015.
+
 ### Discovery (`Editor/Discovery`)
 
 - **`StepAttribute`/`GivenAttribute`/`WhenAttribute`/`ThenAttribute`** mark step-definition methods.
