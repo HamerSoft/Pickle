@@ -53,7 +53,45 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             Assert.Throws<PickleOutlinePlaceholderException>(() => ScenarioStepListBuilder.Build(EmptyFeature, scenario));
         }
 
+        [Test]
+        public void Build_ResolvesAndToThePrecedingConcreteKeyword()
+        {
+            var scenario = new PickleScenario("S", new[]
+            {
+                Step("Given", "a"), Step("And", "b"), Step("When", "c"), Step("And", "d")
+            }, Array.Empty<string>(), null);
+
+            var cases = ScenarioStepListBuilder.Build(EmptyFeature, scenario);
+
+            Assert.AreEqual(new[] { "Given", "Given", "When", "When" },
+                cases[0].Steps.Select(s => s.Keyword).ToArray());
+        }
+
+        [Test]
+        public void Build_ResolvesAScenarioSStepAcrossTheBackgroundBoundary()
+        {
+            var feature = new PickleFeature("F", new[] { Step("Given", "bg step") }, new[] { PlainScenario });
+            var scenario = new PickleScenario("S", new[] { Step("And", "continues background") },
+                Array.Empty<string>(), null);
+
+            var cases = ScenarioStepListBuilder.Build(feature, scenario);
+
+            Assert.AreEqual("Given", cases[0].Steps[1].Keyword);
+        }
+
+        [Test]
+        public void Build_DefaultsToGiven_WhenTheVeryFirstStepIsItselfAContinuationKeyword()
+        {
+            var scenario = new PickleScenario("S", new[] { Step("And", "weird leading and") },
+                Array.Empty<string>(), null);
+
+            var cases = ScenarioStepListBuilder.Build(EmptyFeature, scenario);
+
+            Assert.AreEqual("Given", cases[0].Steps[0].Keyword);
+        }
+
         static PickleStep Step(string text) => new PickleStep("Given", text, null, null);
+        static PickleStep Step(string keyword, string text) => new PickleStep(keyword, text, null, null);
 
         static PickleFeature EmptyFeature => new PickleFeature("Feature", Array.Empty<PickleStep>(), Array.Empty<PickleScenario>());
 
