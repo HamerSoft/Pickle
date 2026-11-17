@@ -83,7 +83,8 @@ namespace HamerSoft.Pickle.Editor.Discovery
             var args = new object[parameters.Length];
             for (var i = 0; i < captureParameterCount; i++)
             {
-                args[i] = Convert(binding, step, captures[i], parameters[i].ParameterType);
+                var typeName = binding.ParameterTypeNames != null && i < binding.ParameterTypeNames.Count ? binding.ParameterTypeNames[i] : null;
+                args[i] = Convert(binding, step, captures[i], parameters[i].ParameterType, typeName);
             }
 
             if (hasTrailing)
@@ -123,8 +124,36 @@ namespace HamerSoft.Pickle.Editor.Discovery
             return inner.Replace("\\" + quote, quote.ToString());
         }
 
-        private static object Convert(StepBinding binding, PickleStep step, string raw, Type target)
+        private static object Convert(StepBinding binding, PickleStep step, string raw, Type target, string parameterTypeName)
         {
+            if (parameterTypeName != null && StepPatternCompiler.TryGetConverter(parameterTypeName, out var converter))
+            {
+                object result;
+                try
+                {
+                    result = converter(raw);
+                }
+                catch (Exception e)
+                {
+                    throw Mismatch(binding, step, $"the \"{parameterTypeName}\" parameter type's converter threw for captured value \"{raw}\": {e.Message}");
+                }
+
+                if (target.IsInstanceOfType(result))
+                {
+                    return result;
+                }
+
+                try
+                {
+                    return System.Convert.ChangeType(result, target, CultureInfo.InvariantCulture);
+                }
+                catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
+                {
+                    throw Mismatch(binding, step,
+                        $"the \"{parameterTypeName}\" parameter type's converter returned {result?.GetType().Name ?? "null"}, which could not be converted to {target.Name}");
+                }
+            }
+
             try
             {
                 return System.Convert.ChangeType(raw, target, CultureInfo.InvariantCulture);

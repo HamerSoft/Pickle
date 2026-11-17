@@ -33,3 +33,4 @@ kind of record and don't belong here.
 | [0012](0012-exception-message-as-the-single-failure-surface.md) | Thread failure detail through `Exception.Message` once, not per reporting surface | Accepted |
 | [0013](0013-ui-toolkit-only-for-editor-windows.md) | New Editor windows are UI Toolkit only, no legacy IMGUI | Accepted |
 | [0014](0014-tag-scoped-hooks.md) | Tag-scoped BeforeScenario/AfterScenario hooks | Accepted |
+| [0015](0015-custom-parameter-types.md) | Support registering custom Cucumber Expression parameter types | Accepted |

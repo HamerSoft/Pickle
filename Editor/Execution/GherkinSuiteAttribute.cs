@@ -259,9 +259,30 @@ namespace HamerSoft.Pickle.Editor.Execution
                 if (Cache.TryGetValue(testAssembly, out var cached))
                     return cached;
 
+                var parameterTypes = new ParameterTypeRegistry();
                 var registry = new StepRegistry();
                 var hooks = new HookRegistry();
-                foreach (var assembly in StepAssembliesFor(testAssembly))
+                var assemblies = StepAssembliesFor(testAssembly);
+
+                // Parameter types must be scanned across EVERY assembly before any step/hook scanning below:
+                // [Given]/[When]/[Then] patterns compile lazily, the first time they're read, and a pattern in
+                // one assembly may reference a custom {parameterType} defined via [ParameterType] in another -
+                // interleaving the two scans per-assembly would only guarantee the ordering within one
+                // assembly's own iteration, not across the whole set.
+                foreach (var assembly in assemblies)
+                {
+                    parameterTypes.ScanAssembly(assembly, IsNotIgnored);
+                }
+
+                // A malformed/conflicting [ParameterType] definition is recorded, not thrown (one bad definition
+                // must not abort the whole assembly's scan) - log it loudly here so it's visible instead of
+                // silently discarded. See ADR 0015.
+                foreach (var invalid in parameterTypes.InvalidDefinitions)
+                {
+                    UnityEngine.Debug.LogError($"Pickle: invalid [ParameterType] definition - {invalid}");
+                }
+
+                foreach (var assembly in assemblies)
                 {
                     registry.ScanAssembly(assembly, IsNotIgnored);
                     hooks.ScanAssembly(assembly, IsNotIgnored);

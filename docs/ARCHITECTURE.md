@@ -60,6 +60,12 @@ regex-only syntax (`\d`, `.*`, `(?:...)`, etc.) that a Cucumber Expression would
 regex is anchored at both ends if it isn't already, so it must match a step's full text exactly like
 a Cucumber Expression does.
 
+A consumer can also register a custom named parameter type, alongside the four built-ins, with its
+own converter: either via a `[ParameterType(name, pattern)]` static method discovered by assembly
+scanning, or via `ParameterTypes.Register<T>(name, pattern, converter)`. Both feed the same registry
+inside `StepPatternCompiler`. `ArgumentExtractor` uses a registered converter for that type's capture,
+and falls back to `Convert.ChangeType` for built-ins and raw-regex captures. See ADR 0015.
+
 ### Discovery (`Editor/Discovery`)
 
 - **`StepAttribute`/`GivenAttribute`/`WhenAttribute`/`ThenAttribute`** mark step-definition methods.
@@ -70,6 +76,12 @@ a Cucumber Expression does.
   pattern is recorded in `InvalidDefinitions` and named in any later failure — it never aborts the
   whole scan. `Match(stepText)` throws `PickleMissingStepException` / `PickleAmbiguousStepException`
   / `PickleInvalidStepDefinitionException` as appropriate.
+- **`ParameterTypeAttribute`/`ParameterTypeRegistry`/`ParameterTypes`** support custom named
+  Cucumber Expression parameter types: `ParameterTypeRegistry` scans assemblies/types for
+  `[ParameterType(name, pattern)]` static methods and registers each with `StepPatternCompiler`,
+  recording a malformed or conflicting definition in `InvalidDefinitions` instead of aborting the
+  scan; `ParameterTypes.Register<T>` is the direct-call equivalent for registration outside the scan
+  model. See ADR 0015.
 - **`ArgumentExtractor`** re-runs a binding's pattern against the step text, converts each capture
   to the step method's declared parameter type, and appends a trailing `PickleDataTable` or doc
   -string `string` parameter when the method declares one. Only `{string}` captures are unquoted

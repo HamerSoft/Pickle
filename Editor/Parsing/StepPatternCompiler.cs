@@ -3,9 +3,19 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using CucumberExpressions;
+#if UNITY_7000_0_OR_NEWER
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace HamerSoft.Pickle.Editor.Parsing
 {
+    /// <summary>Thrown when registering a custom Cucumber Expression parameter type conflicts with a built-in
+    /// type name, or with a different pattern/source already registered under the same name.</summary>
+    public class PickleParameterTypeConflictException : Exception
+    {
+        public PickleParameterTypeConflictException(string message) : base(message) { }
+    }
+
     /// <summary>A compiled step pattern: its regex, plus the Cucumber Expression parameter type behind each capture group.</summary>
     public readonly struct CompiledStepPattern
     {
@@ -37,9 +47,31 @@ namespace HamerSoft.Pickle.Editor.Parsing
     /// <c>{string}</c>, <c>{float}</c>, literal text) and compiled via the vendored
     /// Cucumber Expressions library (Plugins/CucumberExpressions.dll).
     /// </summary>
-    public static class StepPatternCompiler
+    // partial: required by [ClearCacheBetweenCodeLoads]'s code generator (Unity analyzer UAC0031), even though
+    // this class has no other part - harmless on Mono, where the attribute doesn't exist at all.
+    public static partial class StepPatternCompiler
     {
-        internal static readonly IParameterTypeRegistry Registry = new BuiltInParameterTypeRegistry();
+        private static readonly BuiltInParameterTypeRegistry _registry = new BuiltInParameterTypeRegistry();
+
+        internal static readonly IParameterTypeRegistry Registry = _registry;
+
+        /// <summary>Registers a custom Cucumber Expression parameter type. Re-registering the exact same
+        /// <c>(name, pattern, source)</c> is a silent no-op; registering a built-in name, or a different pattern
+        /// or source under an already-taken name, throws <see cref="PickleParameterTypeConflictException"/>.</summary>
+        internal static void Register(string name, string pattern, Func<string, object> converter, object source) =>
+            _registry.Register(name, pattern, converter, source);
+
+        /// <summary>Looks up the converter registered for <paramref name="name"/>, if any.</summary>
+        internal static bool TryGetConverter(string name, out Func<string, object> converter) =>
+            _registry.TryGetConverter(name, out converter);
+
+        /// <summary>Removes the named custom registration, if present. Safe to call when it is absent.</summary>
+        internal static void Unregister(string name) => _registry.Unregister(name);
+
+#if UNITY_7000_0_OR_NEWER
+        [ClearCacheBetweenCodeLoads]
+        static void ClearCustomParameterTypesOnCodeReload() => _registry.ClearCustomTypes();
+#endif
 
         // A Cucumber Expression parameter, e.g. {int} or {} (anonymous). Escaped braces (\{) are literal text.
         private static readonly Regex CucumberParameter = new Regex(@"(?<!\\)\{[^{}]*\}");
@@ -127,10 +159,66 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 new BuiltInParameterType(ParameterTypeConstants.StringParameterName, ParameterTypeConstants.StringParameterRegexps, typeof(string), useForSnippets: true),
             };
 
+            private readonly HashSet<string> _builtInNames = new HashSet<string>
+            {
+                ParameterTypeConstants.IntParameterName,
+                ParameterTypeConstants.FloatParameterName,
+                ParameterTypeConstants.WordParameterName,
+                ParameterTypeConstants.StringParameterName,
+            };
+
+            private readonly Dictionary<string, (string Pattern, Func<string, object> Converter, object Source)> _custom =
+                new Dictionary<string, (string Pattern, Func<string, object> Converter, object Source)>();
+
             public IParameterType LookupByTypeName(string name) =>
                 _parameterTypes.FirstOrDefault(t => t.Name == name);
 
             public IEnumerable<IParameterType> GetParameterTypes() => _parameterTypes;
+
+            public void Register(string name, string pattern, Func<string, object> converter, object source)
+            {
+                if (_builtInNames.Contains(name))
+                    throw new PickleParameterTypeConflictException(
+                        $"'{name}' is a built-in Cucumber Expression parameter type and cannot be registered.");
+
+                if (_custom.TryGetValue(name, out var existing))
+                {
+                    if (existing.Pattern == pattern && Equals(existing.Source, source))
+                        return; // exact repeat: idempotent no-op
+
+                    throw new PickleParameterTypeConflictException(
+                        $"A different parameter type is already registered under the name '{name}'.");
+                }
+
+                _custom[name] = (pattern, converter, source);
+                _parameterTypes.Add(new BuiltInParameterType(name, new[] { pattern }, typeof(object), useForSnippets: false));
+            }
+
+            public bool TryGetConverter(string name, out Func<string, object> converter)
+            {
+                if (_custom.TryGetValue(name, out var entry))
+                {
+                    converter = entry.Converter;
+                    return true;
+                }
+
+                converter = null;
+                return false;
+            }
+
+            public void Unregister(string name)
+            {
+                if (!_custom.Remove(name))
+                    return;
+
+                _parameterTypes.RemoveAll(t => t.Name == name);
+            }
+
+            public void ClearCustomTypes()
+            {
+                foreach (var name in _custom.Keys.ToList())
+                    Unregister(name);
+            }
         }
     }
 }
