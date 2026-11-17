@@ -90,6 +90,25 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         }
 
         [Test]
+        public void PickleMissingStepException_Message_IsUnchanged_WhenSnippetIsNeverSet()
+        {
+            var exception = new PickleMissingStepException("a thing happens");
+            Assert.AreEqual("No step definition matches step text: \"a thing happens\"", exception.Message);
+        }
+
+        [Test]
+        public void PickleMissingStepException_Message_AppendsTheSnippet_WhenSnippetIsSet()
+        {
+            var exception = new PickleMissingStepException("a thing happens")
+            {
+                Snippet = "[Given(\"a thing happens\")]"
+            };
+
+            StringAssert.Contains("No step definition matches step text: \"a thing happens\"", exception.Message);
+            StringAssert.Contains("[Given(\"a thing happens\")]", exception.Message);
+        }
+
+        [Test]
         public void FakeSteps_IsExcludedFromTheFilteredProductionScan_ButStillFoundByAPlainScanAssembly()
         {
             var registry = new StepRegistry();
