@@ -27,10 +27,15 @@ Two registration paths feed the same `Register` method:
 
 - **Attribute:** `[ParameterType(name, pattern)]` on a `static` method that takes one `string` and
   returns a non-`void` type. It is discovered by assembly scanning, like `[Given]`. A method with
-  the wrong shape is recorded in the registry's invalid-definitions list. It does not abort the
-  scan.
+  the wrong shape, or whose registration conflicts (a built-in name, or a different pattern/source
+  already registered under the same name), is recorded in the registry's invalid-definitions list
+  rather than thrown - one bad definition must not abort the whole assembly's scan.
+  `PickleFeatureRun.For` logs each recorded entry via `Debug.LogError` once scanning finishes, so it
+  is still visible rather than silently discarded.
 - **Static call:** `ParameterTypes.Register<T>(name, pattern, converter)`, for registration that
-  does not fit the scan model.
+  does not fit the scan model. Unlike the attribute path, a conflict here throws
+  `PickleParameterTypeConflictException` synchronously to the caller, since there is no scan to
+  protect.
 
 Scanning runs before step and hook scanning for the same assemblies, so every step pattern compiles
 against a registry that already contains every custom type. `Register` applies these rules:
@@ -69,8 +74,11 @@ a collision nothing in scope asked to guard against.
 - A custom type can be used directly in a step pattern and receive a typed parameter. A
   hand-rolled regex-and-convert body is no longer needed.
 - Registration is one process-wide, additive set of names. Two unrelated assemblies that register
-  the same custom name with different patterns or converters get a loud conflict error, not
-  per-assembly isolation. This is accepted for v1.
+  the same custom name with different patterns or converters conflict, not per-assembly isolation.
+  The direct-call path (`ParameterTypes.Register<T>`) throws synchronously to its caller; the
+  attribute path instead records the conflict in `InvalidDefinitions` and relies on
+  `PickleFeatureRun.For` logging it via `Debug.LogError`, since one bad attribute definition must
+  not abort the whole assembly's scan. This is accepted for v1.
 - Known v1 limitation: a malformed `[ParameterType]` is recorded in its own registry's
   invalid-definitions list, and its effect appears in a different place. Each `[Given]` step that
   references the name fails with "undefined parameter type", with no reference to the root cause.

@@ -21,6 +21,13 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         [ParameterType("bad-return", @"x")] private static void ReturnsVoid(string value) { } // void return
     }
 
+    [PickleIgnore]
+    class BuiltInNameParameterTypeSteps
+    {
+        [ParameterType("int", @"\d+")]
+        private static int ParseInt(string value) => int.Parse(value);
+    }
+
     [TestFixture]
     public class ParameterTypeRegistryTests
     {
@@ -83,6 +90,30 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         {
             Assert.Throws<PickleParameterTypeConflictException>(() =>
                 ParameterTypes.Register<int>("int", @"\d+", raw => int.Parse(raw)));
+        }
+
+        [Test]
+        public void ScanType_ABuiltInNameConflict_IsRecordedAsInvalid_NotThrown()
+        {
+            // I-1: the attribute path must record a built-in-name conflict (StepPatternCompiler.Register's own
+            // PickleParameterTypeConflictException), not let it escape and abort the scan - unlike the
+            // direct-call path (ParameterTypesRegister_ABuiltInName_Throws above), which throws synchronously.
+            var registry = new ParameterTypeRegistry();
+            Assert.DoesNotThrow(() => registry.ScanType(typeof(BuiltInNameParameterTypeSteps)));
+            Assert.IsTrue(registry.InvalidDefinitions.Any(d => d.Name == "int"));
+        }
+
+        [Test]
+        public void ScanType_TheSameMethod_ViaTwoSeparateRegistryInstances_IsIdempotent()
+        {
+            // I-5: two independently-obtained MethodInfo instances for "the same" method (one per freshly
+            // constructed registry's own scan) must still be treated as the same source by
+            // StepPatternCompiler.Register's idempotency check, not as a conflict - the one place Mono-vs-CoreCLR
+            // reflection behavior around MethodInfo.Equals could plausibly differ.
+            new ParameterTypeRegistry().ScanType(typeof(GadgetParameterTypeSteps));
+            var second = new ParameterTypeRegistry();
+            second.ScanType(typeof(GadgetParameterTypeSteps));
+            Assert.IsEmpty(second.InvalidDefinitions);
         }
     }
 }

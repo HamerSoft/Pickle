@@ -76,6 +76,12 @@ and falls back to `Convert.ChangeType` for built-ins and raw-regex captures. See
   pattern is recorded in `InvalidDefinitions` and named in any later failure — it never aborts the
   whole scan. `Match(stepText)` throws `PickleMissingStepException` / `PickleAmbiguousStepException`
   / `PickleInvalidStepDefinitionException` as appropriate.
+- **`ParameterTypeAttribute`/`ParameterTypeRegistry`/`ParameterTypes`** support custom named
+  Cucumber Expression parameter types: `ParameterTypeRegistry` scans assemblies/types for
+  `[ParameterType(name, pattern)]` static methods and registers each with `StepPatternCompiler`,
+  recording a malformed or conflicting definition in `InvalidDefinitions` instead of aborting the
+  scan; `ParameterTypes.Register<T>` is the direct-call equivalent for registration outside the scan
+  model. See ADR 0015.
 - **`ArgumentExtractor`** re-runs a binding's pattern against the step text, converts each capture
   to the step method's declared parameter type, and appends a trailing `PickleDataTable` or doc
   -string `string` parameter when the method declares one. Only `{string}` captures are unquoted

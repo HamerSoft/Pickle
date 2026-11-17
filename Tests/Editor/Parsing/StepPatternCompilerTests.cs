@@ -2,6 +2,7 @@ using HamerSoft.Pickle.Editor.Parsing;
 using NUnit.Framework;
 #if UNITY_7000_0_OR_NEWER
 using System.Reflection;
+using HamerSoft.Pickle.Editor.Discovery;
 #endif
 
 namespace HamerSoft.Pickle.Tests.Editor.Parsing
@@ -152,8 +153,23 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
         {
             StepPatternCompiler.Register("widget", "red|green|blue", raw => raw, new object());
             var clear = typeof(StepPatternCompiler).GetMethod("ClearCustomParameterTypesOnCodeReload", BindingFlags.NonPublic | BindingFlags.Static);
-            clear.Invoke(null, null);
-            Assert.IsFalse(StepPatternCompiler.TryGetConverter("widget", out _));
+            try
+            {
+                clear.Invoke(null, null);
+                Assert.IsFalse(StepPatternCompiler.TryGetConverter("widget", out _));
+            }
+            finally
+            {
+                // The reload hook is a blanket ClearCustomTypes(): it also wipes out any other permanently
+                // registered custom type that happens to already be registered when this test runs (e.g.
+                // GherkinSuiteAttributeTests' "color", registered by the real production scan). Redo the same
+                // generic "scan every non-ignored type in this assembly for [ParameterType] methods" pass
+                // PickleFeatureRun.For itself does, so this test's pass/fail doesn't depend on run order
+                // relative to whichever other test triggered that scan. Re-registering an already-correct type
+                // (including "widget" itself, already un-registered above) is a no-op/non-issue either way.
+                new ParameterTypeRegistry().ScanAssembly(typeof(StepPatternCompilerTests).Assembly,
+                    t => !t.IsDefined(typeof(PickleIgnoreAttribute), inherit: false));
+            }
         }
 #endif
     }

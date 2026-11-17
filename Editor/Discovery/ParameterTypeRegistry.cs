@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using HamerSoft.Pickle.Editor.Parsing;
 
 namespace HamerSoft.Pickle.Editor.Discovery
@@ -11,6 +12,14 @@ namespace HamerSoft.Pickle.Editor.Discovery
     /// text. The method itself must be <c>static</c>, take exactly one <see cref="string"/> parameter, and
     /// return a non-<c>void</c> type - it converts the matched raw text into the parameter's value.
     /// </summary>
+    /// <remarks>
+    /// Registration must complete before the first scenario in the process runs: step patterns are compiled
+    /// lazily, the first time they're read, so a <c>{name}</c> placeholder resolves against whatever is
+    /// registered at that moment. <see cref="HamerSoft.Pickle.Editor.Execution.PickleFeatureRun.For"/> scans for
+    /// this attribute before any step/hook scanning, which covers every normal test-assembly setup; a
+    /// registration added after test discovery/execution has already begun may be too late for a pattern
+    /// that was compiled against the registry without it.
+    /// </remarks>
     [AttributeUsage(AttributeTargets.Method)]
     public sealed class ParameterTypeAttribute : Attribute
     {
@@ -88,14 +97,25 @@ namespace HamerSoft.Pickle.Editor.Discovery
 
         private void ScanMethod(MethodInfo method)
         {
-            if (AssemblyScanning.DisabledReason(method) != null)
+            ParameterTypeAttribute attribute;
+            try
             {
-                return;
-            }
+                // Matches StepRegistry.ScanMethod's defensive pattern: a malformed attribute blob reading
+                // through reflection must not escape and abort the whole assembly's scan either.
+                if (AssemblyScanning.DisabledReason(method) != null)
+                {
+                    return;
+                }
 
-            var attribute = method.GetCustomAttribute<ParameterTypeAttribute>(inherit: false);
-            if (attribute == null)
+                attribute = method.GetCustomAttribute<ParameterTypeAttribute>(inherit: false);
+                if (attribute == null)
+                {
+                    return;
+                }
+            }
+            catch (Exception e)
             {
+                _invalid.Add(new InvalidParameterTypeDefinition(method, null, Unwrap(e)));
                 return;
             }
 
@@ -114,11 +134,32 @@ namespace HamerSoft.Pickle.Editor.Discovery
                     throw new PickleParameterTypeShapeException(
                         $"[ParameterType(\"{attribute.Name}\")] method '{method.Name}' must not return void.");
 
-                StepPatternCompiler.Register(attribute.Name, attribute.Pattern, raw => method.Invoke(null, new object[] { raw }), method);
+                StepPatternCompiler.Register(attribute.Name, attribute.Pattern, raw => InvokeConverter(method, raw), method);
             }
             catch (Exception e)
             {
                 _invalid.Add(new InvalidParameterTypeDefinition(method, attribute.Name, Unwrap(e)));
+            }
+        }
+
+        /// <summary>
+        /// Invokes the converter method, unwrapping <see cref="TargetInvocationException"/> so the real
+        /// exception a converter throws (its type and <see cref="Exception.Message"/>) reaches
+        /// <see cref="HamerSoft.Pickle.Editor.Discovery.ArgumentExtractor.Convert"/> directly, instead of
+        /// the generic "Exception has been thrown by the target of an invocation" wrapper message
+        /// <see cref="MethodInfo.Invoke"/> would otherwise produce (ADR 0012).
+        /// </summary>
+        private static object InvokeConverter(MethodInfo method, string raw)
+        {
+            try
+            {
+                return method.Invoke(null, new object[] { raw });
+            }
+            catch (TargetInvocationException e) when (e.InnerException != null)
+            {
+                // Preserve the inner exception's own stack trace rather than losing it to a plain `throw`.
+                ExceptionDispatchInfo.Capture(e.InnerException).Throw();
+                throw; // unreachable - ExceptionDispatchInfo.Throw() never returns
             }
         }
 
@@ -137,6 +178,12 @@ namespace HamerSoft.Pickle.Editor.Discovery
         /// converting its matched raw text via <paramref name="converter"/>. Re-registering the exact same
         /// <c>(name, pattern, converter)</c> is a silent no-op; registering a built-in name, or a different
         /// pattern or converter under an already-taken name, throws <see cref="PickleParameterTypeConflictException"/>.</summary>
+        /// <remarks>
+        /// Must be called before the first scenario in the process runs - e.g. from an
+        /// <c>[InitializeOnLoadMethod]</c> - since step patterns compile lazily on first read. A call made after
+        /// test discovery/execution has begun may be too late for a pattern that was already compiled against
+        /// the registry without it.
+        /// </remarks>
         public static void Register<T>(string name, string pattern, Func<string, T> converter) =>
             StepPatternCompiler.Register(name, pattern, raw => (object)converter(raw), converter);
     }
