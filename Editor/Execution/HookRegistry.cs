@@ -101,13 +101,13 @@ namespace HamerSoft.Pickle.Editor.Execution
                 return;
             }
 
-            var before = method.GetCustomAttribute<BeforeScenarioAttribute>();
+            var before = method.GetCustomAttribute<BeforeScenarioAttribute>(inherit: false);
             if (before != null)
             {
                 _beforeHooks.Add(new HookEntry(method, before.Tags));
             }
 
-            var after = method.GetCustomAttribute<AfterScenarioAttribute>();
+            var after = method.GetCustomAttribute<AfterScenarioAttribute>(inherit: false);
             if (after != null)
             {
                 _afterHooks.Add(new HookEntry(method, after.Tags));
