@@ -31,12 +31,23 @@ namespace HamerSoft.Pickle.Editor.Discovery
             var parameters = string.Join(", ", parameterTypes.Select((t, i) =>
                 $"{CSharpTypeName(t.ParameterType)} {parameterNames[i]}"));
             var methodName = BuildMethodName(keyword, source);
+            var literalSource = EscapeForCSharpStringLiteral(source);
 
-            return $"[{keyword}(\"{source}\")]\npublic void {methodName}({parameters})\n{{\n    throw new NotImplementedException();\n}}";
+            return $"[{keyword}(\"{literalSource}\")]\npublic void {methodName}({parameters})\n{{\n    throw new NotImplementedException();\n}}";
         }
 
         private static string CSharpTypeName(Type type) =>
             CSharpTypeNames.TryGetValue(type, out var name) ? name : type.Name;
+
+        /// <summary>
+        /// The vendored generator backslash-escapes Cucumber Expression syntax characters in its source text
+        /// (e.g. literal "(" becomes "\("), but a lone backslash is not a valid escape inside a C# string
+        /// literal - pasted as-is, that attribute fails to compile (CS1009). Doubling every backslash, and
+        /// escaping any literal quote, keeps the stub's *compiled* string value identical to <paramref name="value"/>
+        /// while making its *source text* valid C#.
+        /// </summary>
+        private static string EscapeForCSharpStringLiteral(string value) =>
+            value.Replace("\\", "\\\\").Replace("\"", "\\\"");
 
         private static string BuildMethodName(string keyword, string source)
         {

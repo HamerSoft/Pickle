@@ -61,5 +61,24 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
 
             StringAssert.Contains("throw new NotImplementedException();", result);
         }
+
+        [Test]
+        public void Generate_EscapesParenthesesSoThePastedAttributeCompiles()
+        {
+            // The vendored generator escapes literal "(" as "\(" (optional-text syntax) - that backslash must
+            // be doubled to be a valid C# string literal, or the pasted attribute fails with CS1009.
+            var result = MissingStepSnippetGenerator.Generate("Given", "the player (Bob) waits");
+
+            StringAssert.Contains("[Given(\"the player \\\\(Bob) waits\")]", result);
+        }
+
+        [Test]
+        public void Generate_EscapesForwardSlashesSoThePastedAttributeCompiles()
+        {
+            // The vendored generator escapes literal "/" as "\/" (alternation syntax) - same C# escaping need.
+            var result = MissingStepSnippetGenerator.Generate("Given", "a/b split");
+
+            StringAssert.Contains("[Given(\"a\\\\/b split\")]", result);
+        }
     }
 }
