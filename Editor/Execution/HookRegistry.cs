@@ -1,18 +1,37 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using HamerSoft.Pickle.Editor.Discovery;
 
 namespace HamerSoft.Pickle.Editor.Execution
 {
-    /// <summary>Marks a method to run before each scenario. May return <c>void</c> or <see cref="IEnumerator"/>.</summary>
+    /// <summary>
+    /// Marks a method to run before each scenario. May return <c>void</c> or <see cref="IEnumerator"/>. With no
+    /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
+    /// </summary>
     [AttributeUsage(AttributeTargets.Method)]
-    public class BeforeScenarioAttribute : Attribute { }
+    public class BeforeScenarioAttribute : Attribute
+    {
+        public IReadOnlyList<string> Tags { get; }
 
-    /// <summary>Marks a method to run after each scenario. May return <c>void</c> or <see cref="IEnumerator"/>.</summary>
+        public BeforeScenarioAttribute(params string[] tags) =>
+            Tags = (tags ?? Array.Empty<string>()).Select(ScenarioStepListBuilder.StripTagPrefix).ToArray();
+    }
+
+    /// <summary>
+    /// Marks a method to run after each scenario. May return <c>void</c> or <see cref="IEnumerator"/>. With no
+    /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
+    /// </summary>
     [AttributeUsage(AttributeTargets.Method)]
-    public class AfterScenarioAttribute : Attribute { }
+    public class AfterScenarioAttribute : Attribute
+    {
+        public IReadOnlyList<string> Tags { get; }
+
+        public AfterScenarioAttribute(params string[] tags) =>
+            Tags = (tags ?? Array.Empty<string>()).Select(ScenarioStepListBuilder.StripTagPrefix).ToArray();
+    }
 
     /// <summary>A hook method that threw, together with the (unwrapped) exception it threw.</summary>
     public readonly struct HookFailure
@@ -37,8 +56,21 @@ namespace HamerSoft.Pickle.Editor.Execution
     /// </summary>
     public class HookRegistry
     {
-        private readonly List<MethodInfo> _beforeHooks = new List<MethodInfo>();
-        private readonly List<MethodInfo> _afterHooks = new List<MethodInfo>();
+        /// <summary>A hook method paired with the tags that scope it (empty: always runs).</summary>
+        private readonly struct HookEntry
+        {
+            public HookEntry(MethodInfo method, IReadOnlyList<string> tags)
+            {
+                Method = method;
+                Tags = tags;
+            }
+
+            public MethodInfo Method { get; }
+            public IReadOnlyList<string> Tags { get; }
+        }
+
+        private readonly List<HookEntry> _beforeHooks = new List<HookEntry>();
+        private readonly List<HookEntry> _afterHooks = new List<HookEntry>();
         private readonly HashSet<Assembly> _scannedAssemblies = new HashSet<Assembly>();
 
         /// <summary>
@@ -69,57 +101,68 @@ namespace HamerSoft.Pickle.Editor.Execution
                 return;
             }
 
-            if (method.IsDefined(typeof(BeforeScenarioAttribute), inherit: false))
+            var before = method.GetCustomAttribute<BeforeScenarioAttribute>();
+            if (before != null)
             {
-                _beforeHooks.Add(method);
+                _beforeHooks.Add(new HookEntry(method, before.Tags));
             }
 
-            if (method.IsDefined(typeof(AfterScenarioAttribute), inherit: false))
+            var after = method.GetCustomAttribute<AfterScenarioAttribute>();
+            if (after != null)
             {
-                _afterHooks.Add(method);
+                _afterHooks.Add(new HookEntry(method, after.Tags));
             }
         }
 
-        /// <summary>Registers <paramref name="method"/> as a before-scenario hook, without needing the attribute.</summary>
-        public void AddBeforeScenario(MethodInfo method) => _beforeHooks.Add(method);
+        /// <summary>
+        /// Registers <paramref name="method"/> as a before-scenario hook, without needing the attribute. With no
+        /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
+        /// </summary>
+        public void AddBeforeScenario(MethodInfo method, IReadOnlyList<string> tags = null) =>
+            _beforeHooks.Add(new HookEntry(method, (tags ?? Array.Empty<string>()).Select(ScenarioStepListBuilder.StripTagPrefix).ToArray()));
 
-        /// <summary>Registers <paramref name="method"/> as an after-scenario hook, without needing the attribute.</summary>
-        public void AddAfterScenario(MethodInfo method) => _afterHooks.Add(method);
+        /// <summary>
+        /// Registers <paramref name="method"/> as an after-scenario hook, without needing the attribute. With no
+        /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
+        /// </summary>
+        public void AddAfterScenario(MethodInfo method, IReadOnlyList<string> tags = null) =>
+            _afterHooks.Add(new HookEntry(method, (tags ?? Array.Empty<string>()).Select(ScenarioStepListBuilder.StripTagPrefix).ToArray()));
 
         /// <summary>
         /// Runs every before-scenario hook, in discovery order, pumping any coroutine hooks to completion. Stops at
         /// the first hook that throws and rethrows that hook's own exception (not a reflection wrapper).
         /// </summary>
-        public IEnumerator RunBeforeScenario(ScenarioContainer container)
+        public IEnumerator RunBeforeScenario(ScenarioContainer container, IReadOnlyList<string> scenarioTags = null)
         {
-            return RunAndRethrow(_beforeHooks, container, stopAtFirstFailure: true);
+            return RunAndRethrow(_beforeHooks, container, stopAtFirstFailure: true, scenarioTags ?? Array.Empty<string>());
         }
 
         /// <summary>
         /// Runs every after-scenario hook, in discovery order, pumping any coroutine hooks to completion. A failing
         /// hook does not stop the remaining after-hooks; the first failure is rethrown once they have all run.
         /// </summary>
-        public IEnumerator RunAfterScenario(ScenarioContainer container)
+        public IEnumerator RunAfterScenario(ScenarioContainer container, IReadOnlyList<string> scenarioTags = null)
         {
-            return RunAndRethrow(_afterHooks, container, stopAtFirstFailure: false);
+            return RunAndRethrow(_afterHooks, container, stopAtFirstFailure: false, scenarioTags ?? Array.Empty<string>());
         }
 
-        /// <summary>Like <see cref="RunBeforeScenario(ScenarioContainer)"/>, but reports a failure into <paramref name="failures"/> instead of throwing.</summary>
-        internal IEnumerator RunBeforeScenario(ScenarioContainer container, List<HookFailure> failures)
+        /// <summary>Like <see cref="RunBeforeScenario(ScenarioContainer, IReadOnlyList{string})"/>, but reports a failure into <paramref name="failures"/> instead of throwing.</summary>
+        internal IEnumerator RunBeforeScenario(ScenarioContainer container, IReadOnlyList<string> scenarioTags, List<HookFailure> failures)
         {
-            return RunHooks(_beforeHooks, container, stopAtFirstFailure: true, failures);
+            return RunHooks(_beforeHooks, container, stopAtFirstFailure: true, scenarioTags, failures);
         }
 
-        /// <summary>Like <see cref="RunAfterScenario(ScenarioContainer)"/>, but reports failures into <paramref name="failures"/> instead of throwing.</summary>
-        internal IEnumerator RunAfterScenario(ScenarioContainer container, List<HookFailure> failures)
+        /// <summary>Like <see cref="RunAfterScenario(ScenarioContainer, IReadOnlyList{string})"/>, but reports failures into <paramref name="failures"/> instead of throwing.</summary>
+        internal IEnumerator RunAfterScenario(ScenarioContainer container, IReadOnlyList<string> scenarioTags, List<HookFailure> failures)
         {
-            return RunHooks(_afterHooks, container, stopAtFirstFailure: false, failures);
+            return RunHooks(_afterHooks, container, stopAtFirstFailure: false, scenarioTags, failures);
         }
 
-        private static IEnumerator RunAndRethrow(List<MethodInfo> hooks, ScenarioContainer container, bool stopAtFirstFailure)
+        private static IEnumerator RunAndRethrow(List<HookEntry> hooks, ScenarioContainer container, bool stopAtFirstFailure,
+            IReadOnlyList<string> scenarioTags)
         {
             var failures = new List<HookFailure>();
-            var run = RunHooks(hooks, container, stopAtFirstFailure, failures);
+            var run = RunHooks(hooks, container, stopAtFirstFailure, scenarioTags, failures);
             try
             {
                 while (run.MoveNext())
@@ -138,12 +181,18 @@ namespace HamerSoft.Pickle.Editor.Execution
             }
         }
 
-        private static IEnumerator RunHooks(List<MethodInfo> hooks, ScenarioContainer container, bool stopAtFirstFailure,
-            List<HookFailure> failures)
+        private static IEnumerator RunHooks(List<HookEntry> hooks, ScenarioContainer container, bool stopAtFirstFailure,
+            IReadOnlyList<string> scenarioTags, List<HookFailure> failures)
         {
             // Snapshot so a hook registering another hook can't invalidate the iteration.
-            foreach (var method in hooks.ToArray())
+            foreach (var entry in hooks.ToArray())
             {
+                if (!Matches(entry.Tags, scenarioTags))
+                {
+                    continue;
+                }
+
+                var method = entry.Method;
                 Exception failure = null;
                 IEnumerator routine = null;
                 try
@@ -182,5 +231,9 @@ namespace HamerSoft.Pickle.Editor.Execution
                 }
             }
         }
+
+        /// <summary>A hook with no tags always runs; a tagged hook runs when at least one of its tags is also one of <paramref name="scenarioTags"/>.</summary>
+        private static bool Matches(IReadOnlyList<string> hookTags, IReadOnlyList<string> scenarioTags) =>
+            hookTags.Count == 0 || hookTags.Any(t => scenarioTags.Contains(t));
     }
 }

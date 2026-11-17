@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Execution;
 using NUnit.Framework;
@@ -13,6 +14,16 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         [BeforeScenario] public void Before() => Calls.Add("before");
         [BeforeScenario] public IEnumerator BeforeThatWaits() { Calls.Add("before-wait-start"); yield return null; Calls.Add("before-wait-end"); }
         [AfterScenario] public void After() => Calls.Add("after");
+    }
+
+    [PickleIgnore]
+    class TaggedHooks
+    {
+        public static List<string> Calls = new();
+        [BeforeScenario] public void Untagged() => Calls.Add("untagged");
+        [BeforeScenario("ui")] public void UiOnly() => Calls.Add("ui");
+        [BeforeScenario("ui", "smoke")] public void UiOrSmoke() => Calls.Add("ui-or-smoke");
+        [BeforeScenario("@needs-data")] public void NeedsDataOnly() => Calls.Add("needs-data");
     }
 
     [PickleIgnore]
@@ -117,6 +128,69 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
                 while (e.MoveNext()) { }
             });
             Assert.AreEqual("before boom", thrown.Message);
+        }
+
+        [Test]
+        public void RunBeforeScenario_WithScenarioTags_RunsUntaggedHooks_AndHooksWhoseTagsIntersect()
+        {
+            TaggedHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(TaggedHooks));
+
+            var e = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "ui" });
+            while (e.MoveNext()) { }
+
+            CollectionAssert.AreEquivalent(new[] { "untagged", "ui", "ui-or-smoke" }, TaggedHooks.Calls);
+        }
+
+        [Test]
+        public void RunBeforeScenario_WithNoMatchingScenarioTags_OnlyRunsTheUntaggedHooks()
+        {
+            TaggedHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(TaggedHooks));
+
+            var e = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "other" });
+            while (e.MoveNext()) { }
+
+            Assert.AreEqual(new[] { "untagged" }, TaggedHooks.Calls);
+        }
+
+        [Test]
+        public void RunBeforeScenario_WithNoScenarioTagsArgument_OnlyRunsTheUntaggedHooks_LikeBeforeThisFeatureExisted()
+        {
+            TaggedHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(TaggedHooks));
+
+            var e = registry.RunBeforeScenario(new ScenarioContainer());
+            while (e.MoveNext()) { }
+
+            Assert.AreEqual(new[] { "untagged" }, TaggedHooks.Calls);
+        }
+
+        [Test]
+        public void BeforeScenarioAttribute_StripsALeadingAtFromItsTags()
+        {
+            var method = typeof(TaggedHooks).GetMethod(nameof(TaggedHooks.NeedsDataOnly));
+            var attribute = method.GetCustomAttribute<BeforeScenarioAttribute>();
+            Assert.AreEqual(new[] { "needs-data" }, attribute.Tags);
+        }
+
+        [Test]
+        public void AddBeforeScenario_WithExplicitTags_OnlyRunsWhenAScenarioTagMatches()
+        {
+            FakeHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.AddBeforeScenario(typeof(FakeHooks).GetMethod(nameof(FakeHooks.Before)), new[] { "ui" });
+
+            var miss = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "other" });
+            while (miss.MoveNext()) { }
+            Assert.IsEmpty(FakeHooks.Calls);
+
+            var hit = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "ui" });
+            while (hit.MoveNext()) { }
+            Assert.AreEqual(new[] { "before" }, FakeHooks.Calls);
         }
     }
 }
