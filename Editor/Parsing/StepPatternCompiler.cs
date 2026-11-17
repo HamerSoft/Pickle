@@ -39,7 +39,7 @@ namespace HamerSoft.Pickle.Editor.Parsing
     /// </summary>
     public static class StepPatternCompiler
     {
-        private static readonly IParameterTypeRegistry Registry = new BuiltInParameterTypeRegistry();
+        internal static readonly IParameterTypeRegistry Registry = new BuiltInParameterTypeRegistry();
 
         // A Cucumber Expression parameter, e.g. {int} or {} (anonymous). Escaped braces (\{) are literal text.
         private static readonly Regex CucumberParameter = new Regex(@"(?<!\\)\{[^{}]*\}");
@@ -96,18 +96,19 @@ namespace HamerSoft.Pickle.Editor.Parsing
         /// </summary>
         private sealed class BuiltInParameterType : IParameterType
         {
-            public BuiltInParameterType(string name, string[] regexStrings, Type parameterType)
+            public BuiltInParameterType(string name, string[] regexStrings, Type parameterType, bool useForSnippets)
             {
                 Name = name;
                 RegexStrings = regexStrings;
                 ParameterType = parameterType;
+                UseForSnippets = useForSnippets;
             }
 
             public string[] RegexStrings { get; }
             public string Name { get; }
             public Type ParameterType { get; }
             public int Weight => 0;
-            public bool UseForSnippets => true;
+            public bool UseForSnippets { get; }
         }
 
         /// <summary>
@@ -120,10 +121,10 @@ namespace HamerSoft.Pickle.Editor.Parsing
         {
             private readonly List<IParameterType> _parameterTypes = new List<IParameterType>
             {
-                new BuiltInParameterType(ParameterTypeConstants.IntParameterName, ParameterTypeConstants.IntParameterRegexps, typeof(int)),
-                new BuiltInParameterType(ParameterTypeConstants.FloatParameterName, ParameterTypeConstants.FloatParameterRegexpsEn, typeof(double)),
-                new BuiltInParameterType(ParameterTypeConstants.WordParameterName, ParameterTypeConstants.WordParameterRegexps, typeof(string)),
-                new BuiltInParameterType(ParameterTypeConstants.StringParameterName, ParameterTypeConstants.StringParameterRegexps, typeof(string)),
+                new BuiltInParameterType(ParameterTypeConstants.IntParameterName, ParameterTypeConstants.IntParameterRegexps, typeof(int), useForSnippets: true),
+                new BuiltInParameterType(ParameterTypeConstants.FloatParameterName, ParameterTypeConstants.FloatParameterRegexpsEn, typeof(double), useForSnippets: true),
+                new BuiltInParameterType(ParameterTypeConstants.WordParameterName, ParameterTypeConstants.WordParameterRegexps, typeof(string), useForSnippets: false),
+                new BuiltInParameterType(ParameterTypeConstants.StringParameterName, ParameterTypeConstants.StringParameterRegexps, typeof(string), useForSnippets: true),
             };
 
             public IParameterType LookupByTypeName(string name) =>
