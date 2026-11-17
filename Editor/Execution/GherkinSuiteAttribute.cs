@@ -259,10 +259,15 @@ namespace HamerSoft.Pickle.Editor.Execution
                 if (Cache.TryGetValue(testAssembly, out var cached))
                     return cached;
 
+                var parameterTypes = new ParameterTypeRegistry();
                 var registry = new StepRegistry();
                 var hooks = new HookRegistry();
                 foreach (var assembly in StepAssembliesFor(testAssembly))
                 {
+                    // Must run before the step/hook scans below: [Given]/[When]/[Then] patterns compile lazily,
+                    // the first time they're read, and a pattern referencing a custom {parameterType} must find
+                    // it already registered by then.
+                    parameterTypes.ScanAssembly(assembly, IsNotIgnored);
                     registry.ScanAssembly(assembly, IsNotIgnored);
                     hooks.ScanAssembly(assembly, IsNotIgnored);
                 }

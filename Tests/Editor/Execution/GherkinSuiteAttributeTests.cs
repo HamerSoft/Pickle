@@ -3,6 +3,7 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Execution;
 using NUnit.Framework;
 using NUnit.Framework.Interfaces;
@@ -17,6 +18,21 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
     // here would make the real test run build suites for this assembly's own fixture .feature files (including the
     // deliberately malformed one), which would show up as extra, failing tests.
     [GherkinSuite] abstract class MarkerForTest { }
+
+    enum Color { Red, Green, Blue }
+
+    // Deliberately NOT [PickleIgnore]: this fixture must be picked up by the real production scan
+    // PickleFeatureRun.For performs on this assembly, proving the {color} pattern compiles and runs end to end.
+    class ColorParameterTypeSteps
+    {
+        public static Color? Captured;
+
+        [ParameterType("color", @"red|green|blue")]
+        private static Color ParseColor(string value) => (Color)Enum.Parse(typeof(Color), value, ignoreCase: true);
+
+        [Given("the light turns {color}")]
+        public void TheLightTurns(Color color) => Captured = color;
+    }
 
     public class GherkinSuiteAttributeTests
     {
@@ -272,6 +288,25 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
                 var tests = suites.Single(s => s.Name == "With a rule").Tests;
                 Assert.AreEqual(new[] { "Top", "Inside" }, tests.Select(t => t.Name).ToArray());
                 CollectionAssert.Contains(tests[1].Properties["Category"], "ruled");
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFrom_AStepUsingACustomParameterType_CompilesAndRunsWithTheRegisteredConverter()
+        {
+            ColorParameterTypeSteps.Captured = null;
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: F\n  Scenario: One\n    Given the light turns red\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var test = (TestMethod)suites.Single(s => s.Name == "F").Tests.Single();
+
+                var enumerator = (IEnumerator)test.Method.MethodInfo.Invoke(null, test.parms.OriginalArguments);
+                while (enumerator.MoveNext()) { }
+
+                Assert.AreEqual(Color.Red, ColorParameterTypeSteps.Captured);
             }
             finally { DeleteTempFeature(featurePath); }
         }
