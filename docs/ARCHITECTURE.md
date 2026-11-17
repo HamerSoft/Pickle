@@ -161,6 +161,10 @@ deriving its namespace by walking up to the nearest `.asmdef` and converting tha
 
 ## Key design decisions
 
+The full decision records - context, alternatives considered, and consequences - live in
+[`docs/adr/`](adr/README.md) (ADRs 0001-0008 cover the ones below). This section stays as a
+quick-reference summary.
+
 - **Real NUnit objects, not a custom runner.** Pickle's generated tests are indistinguishable from
   hand-written ones to NUnit, Unity's Test Runner, CI result parsers, and the Test Runner window —
   because they *are* `TestMethod`/`TestSuite` instances built by NUnit's own builder, wrapping a real
