@@ -90,6 +90,37 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             Assert.AreEqual("Given", cases[0].Steps[0].Keyword);
         }
 
+        [Test]
+        public void Build_NonOutlineCase_TagsAreTheFeatureAndScenarioUnion_Stripped()
+        {
+            var feature = new PickleFeature("F", Array.Empty<PickleStep>(), Array.Empty<PickleScenario>(), new[] { "@slow" });
+            var scenario = new PickleScenario("S", new[] { Step("x") }, new[] { "@smoke" }, null);
+
+            var cases = ScenarioStepListBuilder.Build(feature, scenario);
+
+            CollectionAssert.AreEquivalent(new[] { "slow", "smoke" }, cases[0].Tags);
+        }
+
+        [Test]
+        public void Build_OutlineRow_TagsAreFeatureScenarioAndRowUnion_Stripped()
+        {
+            var feature = new PickleFeature("F", Array.Empty<PickleStep>(), Array.Empty<PickleScenario>(), new[] { "@slow" });
+            var rows = new List<IReadOnlyDictionary<string, string>> { new Dictionary<string, string> { ["v"] = "1" } };
+            var examples = new PickleExamples(new[] { "v" }, rows, new[] { (IReadOnlyList<string>)new[] { "@second" } });
+            var scenario = new PickleScenario("O", new[] { Step("x") }, new[] { "@smoke" }, examples);
+
+            var cases = ScenarioStepListBuilder.Build(feature, scenario);
+
+            CollectionAssert.AreEquivalent(new[] { "slow", "smoke", "second" }, cases[0].Tags);
+        }
+
+        [Test]
+        public void StripTagPrefix_RemovesOneLeadingAt_ButLeavesAnUnprefixedTagUnchanged()
+        {
+            Assert.AreEqual("ui", ScenarioStepListBuilder.StripTagPrefix("@ui"));
+            Assert.AreEqual("ui", ScenarioStepListBuilder.StripTagPrefix("ui"));
+        }
+
         static PickleStep Step(string text) => new PickleStep("Given", text, null, null);
         static PickleStep Step(string keyword, string text) => new PickleStep(keyword, text, null, null);
 

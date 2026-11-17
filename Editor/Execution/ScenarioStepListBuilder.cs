@@ -25,7 +25,10 @@ namespace HamerSoft.Pickle.Editor.Execution
         public string TestName { get; }
         public IReadOnlyList<PickleStep> Steps { get; }
 
-        /// <summary>Tags that apply to this case only (an outline row's Examples-block tags), on top of the scenario's.</summary>
+        /// <summary>
+        /// Every tag this case carries: the feature's, the scenario's, and (for an outline row) that row's
+        /// Examples-block tags. Each is stripped of a leading <c>@</c> and deduplicated.
+        /// </summary>
         public IReadOnlyList<string> Tags { get; }
 
         public PickleScenarioCase(string testName, IReadOnlyList<PickleStep> steps, IReadOnlyList<string> tags = null)
@@ -47,10 +50,11 @@ namespace HamerSoft.Pickle.Editor.Execution
         public static IReadOnlyList<PickleScenarioCase> Build(PickleFeature feature, PickleScenario scenario)
         {
             var steps = ResolveKeywords(feature.Background.Concat(scenario.Steps).ToList());
+            var tags = feature.Tags.Concat(scenario.Tags).Select(StripTagPrefix).Distinct().ToList();
 
             if (scenario.Examples == null)
             {
-                return new[] { new PickleScenarioCase(scenario.Name, steps) };
+                return new[] { new PickleScenarioCase(scenario.Name, steps, tags) };
             }
 
             var cases = new List<PickleScenarioCase>();
@@ -60,10 +64,13 @@ namespace HamerSoft.Pickle.Editor.Execution
                 var row = scenario.Examples.Rows[i];
                 var rowSteps = steps.Select(step => Substitute(step, row)).ToList();
                 var name = UniqueName(BuildName(scenario.Name, scenario.Examples.Columns, row), usedNames);
-                cases.Add(new PickleScenarioCase(name, rowSteps, scenario.Examples.TagsForRow(i)));
+                var rowTags = tags.Concat(scenario.Examples.TagsForRow(i).Select(StripTagPrefix)).Distinct().ToList();
+                cases.Add(new PickleScenarioCase(name, rowSteps, rowTags));
             }
             return cases;
         }
+
+        internal static string StripTagPrefix(string tag) => tag.StartsWith("@") ? tag.Substring(1) : tag;
 
         /// <summary>
         /// Resolves each step's raw Gherkin keyword to the nearest preceding concrete <c>Given</c>/<c>When</c>/
