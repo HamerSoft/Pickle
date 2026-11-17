@@ -46,9 +46,10 @@ namespace HamerSoft.Pickle.Editor.Execution
 
         public static IReadOnlyList<PickleScenarioCase> Build(PickleFeature feature, PickleScenario scenario)
         {
+            var steps = ResolveKeywords(feature.Background.Concat(scenario.Steps).ToList());
+
             if (scenario.Examples == null)
             {
-                var steps = feature.Background.Concat(scenario.Steps).ToList();
                 return new[] { new PickleScenarioCase(scenario.Name, steps) };
             }
 
@@ -57,13 +58,35 @@ namespace HamerSoft.Pickle.Editor.Execution
             for (var i = 0; i < scenario.Examples.Rows.Count; i++)
             {
                 var row = scenario.Examples.Rows[i];
-                var steps = feature.Background.Concat(scenario.Steps)
-                    .Select(step => Substitute(step, row))
-                    .ToList();
+                var rowSteps = steps.Select(step => Substitute(step, row)).ToList();
                 var name = UniqueName(BuildName(scenario.Name, scenario.Examples.Columns, row), usedNames);
-                cases.Add(new PickleScenarioCase(name, steps, scenario.Examples.TagsForRow(i)));
+                cases.Add(new PickleScenarioCase(name, rowSteps, scenario.Examples.TagsForRow(i)));
             }
             return cases;
+        }
+
+        /// <summary>
+        /// Resolves each step's raw Gherkin keyword to the nearest preceding concrete <c>Given</c>/<c>When</c>/
+        /// <c>Then</c> - there is no <c>[And]</c>/<c>[But]</c> attribute, so a snippet built from an unresolved
+        /// continuation keyword would suggest the wrong one. A list whose very first step is itself a
+        /// continuation keyword (a malformed feature file) defaults to <c>Given</c>.
+        /// </summary>
+        private static IReadOnlyList<PickleStep> ResolveKeywords(IReadOnlyList<PickleStep> steps)
+        {
+            var resolved = new List<PickleStep>(steps.Count);
+            var current = "Given";
+            foreach (var step in steps)
+            {
+                var trimmed = step.Keyword?.Trim();
+                if (string.Equals(trimmed, "Given", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(trimmed, "When", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(trimmed, "Then", StringComparison.OrdinalIgnoreCase))
+                {
+                    current = char.ToUpperInvariant(trimmed[0]) + trimmed.Substring(1).ToLowerInvariant();
+                }
+                resolved.Add(new PickleStep(current, step.Text, step.Table, step.DocString));
+            }
+            return resolved;
         }
 
         private static PickleStep Substitute(PickleStep step, IReadOnlyDictionary<string, string> row)

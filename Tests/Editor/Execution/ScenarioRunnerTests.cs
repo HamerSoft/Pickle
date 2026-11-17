@@ -356,6 +356,25 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void Run_AppendsASnippet_ToAMissingStepFailure()
+        {
+            ReportAccumulator.Drain();
+            var registry = new StepRegistry(); // nothing scanned - every step is missing
+            var scenarioCase = new PickleScenarioCase("t",
+                new[] { Step("the sphere rotates to 45 degrees over 1.5 seconds") });
+
+            var thrown = Assert.Throws<PickleMissingStepException>(() =>
+            {
+                var e = ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), new HookRegistry());
+                while (e.MoveNext()) { }
+            });
+
+            StringAssert.Contains(
+                "[Given(\"the sphere rotates to {int} degrees over {float} seconds\")]", thrown.Message);
+            ReportAccumulator.Drain();
+        }
+
+        [Test]
         public void Run_RecordsEachStepResult_AndRethrowsOnFailure()
         {
             ReportAccumulator.Drain(); // clear

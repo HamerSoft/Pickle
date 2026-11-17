@@ -72,5 +72,14 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
             Assert.IsTrue(match.Success);
             Assert.AreEqual("5", match.Groups[1].Value);
         }
+
+        [Test]
+        public void Registry_MarksWordAsNotUseableForSnippets_ButKeepsTheOtherThreeTypesUseable()
+        {
+            Assert.IsFalse(StepPatternCompiler.Registry.LookupByTypeName("word").UseForSnippets);
+            Assert.IsTrue(StepPatternCompiler.Registry.LookupByTypeName("int").UseForSnippets);
+            Assert.IsTrue(StepPatternCompiler.Registry.LookupByTypeName("float").UseForSnippets);
+            Assert.IsTrue(StepPatternCompiler.Registry.LookupByTypeName("string").UseForSnippets);
+        }
     }
 }

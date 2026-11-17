@@ -11,6 +11,11 @@ namespace HamerSoft.Pickle.Editor.Discovery
     {
         public PickleMissingStepException(string stepText)
             : base($"No step definition matches step text: \"{stepText}\"") { }
+
+        /// <summary>Set by whichever caller decorates this exception with a generated step-definition stub.</summary>
+        public string Snippet { get; set; }
+
+        public override string Message => Snippet == null ? base.Message : base.Message + "\n\n" + Snippet;
     }
 
     /// <summary>Thrown when more than one registered step definition matches a step's text.</summary>
