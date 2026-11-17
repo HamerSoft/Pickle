@@ -129,7 +129,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                     {
                         afterHooksStarted = true;
                         var afterFailures = new List<HookFailure>();
-                        var after = CoroutineRunner.Run(hooks.RunAfterScenario(container, afterFailures),
+                        var after = CoroutineRunner.Run(hooks.RunAfterScenario(container, scenarioCase.Tags, afterFailures),
                             e => stepResults.Add(new PickleStepResult(AFTER_HOOK_PREFIX, false, e.Message)));
                         try
                         {
@@ -162,7 +162,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             try
             {
                 var beforeFailures = new List<HookFailure>();
-                var before = hooks.RunBeforeScenario(container, beforeFailures);
+                var before = hooks.RunBeforeScenario(container, scenarioCase.Tags, beforeFailures);
                 try
                 {
                     while (before.MoveNext())
@@ -236,7 +236,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                 afterHooksStarted = true;
 
                 var afterFailures = new List<HookFailure>();
-                var after = hooks.RunAfterScenario(container, afterFailures);
+                var after = hooks.RunAfterScenario(container, scenarioCase.Tags, afterFailures);
                 try
                 {
                     while (after.MoveNext())

@@ -125,8 +125,10 @@ This is where Pickle becomes real NUnit tests.
   `PrettyReportCallbacks`), bounded to `CoroutineRunner.MAX_SYNCHRONOUS_ITERATIONS` since neither path
   can wait for a future frame.
 - **`HookRegistry`** scans for `[BeforeScenario]`/`[AfterScenario]` methods (`void` or
-  `IEnumerator`) and runs them against a scenario's container. Before-hooks stop at the first
-  failure; after-hooks all run regardless, with the first failure reported.
+  `IEnumerator`) and runs them against a scenario's container. A hook may be scoped to one or more
+  tags (`[BeforeScenario("ui", "smoke")]`, OR semantics); it is skipped for a scenario carrying none
+  of them, matched against `PickleScenarioCase.Tags`. Untagged hooks run for every scenario. Before-hooks
+  stop at the first failure; after-hooks all run regardless, with the first failure reported.
 - **`CoroutineRunner`** is the single place Pickle invokes user code and drives coroutines — used by
   `ScenarioRunner`, `HookRegistry`, and the built-in `Eventually` step alike, so failures are caught,
   unwrapped (stripping `TargetInvocationException`), and reported identically everywhere.

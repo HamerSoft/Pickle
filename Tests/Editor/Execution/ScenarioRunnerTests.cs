@@ -55,6 +55,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         public static List<string> Calls = new();
         public void ThrowingBefore() => throw new InvalidOperationException("before boom");
         public void ThrowingAfter() => throw new InvalidOperationException("after boom");
+        public void RecordingBefore() => Calls.Add("before");
         public void RecordingAfter() => Calls.Add("after");
         public IEnumerator NestedThrowingAfter() { yield return Nested.Throwing("after nested boom"); }
         public IEnumerator SlowAfter() { Calls.Add("slow-start"); for (var i = 0; i < 3; i++) yield return null; Calls.Add("slow-end"); }
@@ -299,6 +300,34 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             var recorded = ReportAccumulator.Drain().Single();
             Assert.IsTrue(recorded.Steps[0].Passed);
             Assert.IsFalse(recorded.Passed);
+        }
+
+        [Test]
+        public void Run_OnlyRunsATaggedBeforeHook_WhenTheScenariosTagsMatch_AndSkipsANonMatchingAfterHook()
+        {
+            ExplicitHooks.Calls.Clear();
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") }, new[] { "ui" });
+            var hooks = new HookRegistry();
+            hooks.AddBeforeScenario(typeof(ExplicitHooks).GetMethod(nameof(ExplicitHooks.RecordingBefore)), new[] { "ui" });
+            hooks.AddAfterScenario(typeof(ExplicitHooks).GetMethod(nameof(ExplicitHooks.RecordingAfter)), new[] { "smoke" });
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks));
+
+            Assert.AreEqual(new[] { "before" }, ExplicitHooks.Calls);
+        }
+
+        [Test]
+        public void Run_RunsATaggedAfterHook_WhenTheScenariosTagsMatch_EvenWhenNoBeforeHookDoes()
+        {
+            ExplicitHooks.Calls.Clear();
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") }, new[] { "smoke" });
+            var hooks = new HookRegistry();
+            hooks.AddBeforeScenario(typeof(ExplicitHooks).GetMethod(nameof(ExplicitHooks.RecordingBefore)), new[] { "ui" });
+            hooks.AddAfterScenario(typeof(ExplicitHooks).GetMethod(nameof(ExplicitHooks.RecordingAfter)), new[] { "smoke" });
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks));
+
+            Assert.AreEqual(new[] { "after" }, ExplicitHooks.Calls);
         }
 
         [Test]
