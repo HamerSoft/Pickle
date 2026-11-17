@@ -39,7 +39,16 @@ namespace HamerSoft.Pickle.Editor.Execution.BuiltInSteps
             // retrying can never fix, since neither the registry nor the DI graph changes between frames. Matching,
             // argument extraction, and instance resolution all depend only on innerStepText, never on the attempt
             // number, so they happen once here rather than being repeated on every retry frame.
-            var binding = _registry.Match(innerStepText);
+            StepBinding binding;
+            try
+            {
+                binding = _registry.Match(innerStepText);
+            }
+            catch (PickleMissingStepException missing)
+            {
+                missing.Snippet = MissingStepSnippetGenerator.Generate("Then", innerStepText);
+                throw;
+            }
             var args = ArgumentExtractor.Extract(binding, new PickleStep("Then", innerStepText, null, null));
             var instance = binding.Method.IsStatic ? null : _container.Resolve(binding.DeclaringType);
 

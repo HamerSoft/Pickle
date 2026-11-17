@@ -67,6 +67,22 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void Eventually_DecoratesAMissingInnerStep_WithASnippetForTheInnerTextAndThenKeyword()
+        {
+            var registry = new StepRegistry(); // nothing scanned
+            var clock = new FakeClock();
+            var steps = new EventuallySteps(registry, new ScenarioContainer(), clock);
+
+            var thrown = Assert.Throws<PickleMissingStepException>(() =>
+            {
+                var e = steps.Eventually("the gate is 5 percent open", 5);
+                while (e.MoveNext()) { }
+            });
+
+            StringAssert.Contains("[Then(\"the gate is {int} percent open\")]", thrown.Message);
+        }
+
+        [Test]
         public void Eventually_ThrowsTimeoutException_WhenInnerStepNeverPasses()
         {
             var registry = new StepRegistry(); registry.ScanAssembly(typeof(AlwaysFailingSteps).Assembly);
