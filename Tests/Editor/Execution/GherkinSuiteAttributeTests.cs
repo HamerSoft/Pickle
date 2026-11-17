@@ -75,6 +75,20 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void BuildFrom_OutlineExpansionFailure_StillTagsTheFallbackTestWithFeatureAndScenarioTags()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "@slow\nFeature: F\n  @smoke\n  Scenario Outline: Bad\n    Given step <missing>\n    Examples:\n      | v |\n      | 1 |\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var test = suites.Single(s => s.Name == "F").Tests.Single();
+                CollectionAssert.AreEquivalent(new[] { "slow", "smoke" }, test.Properties["Category"]);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
         public void BuildFrom_GeneratedTestMethod_ReflectsAsReturningIEnumerator()
         {
             // This is the fact Unity's own WorkItemFactory keys off of to decide whether

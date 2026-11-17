@@ -78,7 +78,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             foreach (var scenario in feature.Scenarios)
             {
                 // Feature tags apply to every scenario in the file, alongside the scenario's own.
-                var tags = feature.Tags.Concat(scenario.Tags).Select(StripTagPrefix).Distinct().ToList();
+                var tags = feature.Tags.Concat(scenario.Tags).Select(ScenarioStepListBuilder.StripTagPrefix).Distinct().ToList();
 
                 IReadOnlyList<PickleScenarioCase> cases;
                 try
@@ -103,8 +103,8 @@ namespace HamerSoft.Pickle.Editor.Execution
                 {
                     var testName = UniqueName(scenarioCase.TestName, usedTestNames);
                     var test = BuildScenarioTest(markerType, suite, testName, run, scenarioCase);
-                    // An Examples block's own tags apply only to that block's rows.
-                    foreach (var tag in tags.Concat(scenarioCase.Tags.Select(StripTagPrefix)).Distinct())
+                    // scenarioCase.Tags is already the full feature + scenario + Examples-row tag set, stripped and deduplicated.
+                    foreach (var tag in scenarioCase.Tags)
                         test.Properties.Add(PropertyNames.Category, tag);
                     suite.Add(test);
                 }
@@ -179,11 +179,6 @@ namespace HamerSoft.Pickle.Editor.Execution
         private static string FeatureDisplayName(PickleFeature feature, string path)
         {
             return string.IsNullOrWhiteSpace(feature.Name) ? Path.GetFileNameWithoutExtension(path) : feature.Name;
-        }
-
-        private static string StripTagPrefix(string tag)
-        {
-            return tag.StartsWith("@") ? tag.Substring(1) : tag;
         }
 
         private static string UniqueName(string name, ISet<string> usedNames)
