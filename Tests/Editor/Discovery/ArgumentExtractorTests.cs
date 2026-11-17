@@ -1,3 +1,4 @@
+using System;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using HamerSoft.Pickle.Editor.Discovery;
@@ -6,6 +7,8 @@ using NUnit.Framework;
 
 namespace HamerSoft.Pickle.Tests.Editor.Discovery
 {
+    enum Hue { Red, Green, Blue }
+
     class QuotedFixtureSteps
     {
         [Given("the quoted-fixture name is {string}")] public void Name(string name) { }
@@ -25,7 +28,15 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             public void GivenDocString(string name, string docString) { }
             public void GivenNoArgs() { }
             public void GivenOptionalWord(string word) { }
+            public void GivenHue(Hue hue) { }
+            public void GivenHueAsLong(long value) { }
         }
+
+        [SetUp]
+        public void SetUp() => StepPatternCompiler.Register("hue", "red|green|blue", raw => Enum.Parse(typeof(Hue), raw, ignoreCase: true), this);
+
+        [TearDown]
+        public void TearDown() => StepPatternCompiler.Unregister("hue");
 
         static StepBinding MakeBinding(string pattern, string methodName)
         {
@@ -125,6 +136,48 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             var binding = MakeBinding(@"^I (try )?open the door$", nameof(FakeSteps.GivenOptionalWord));
             Assert.Throws<PickleStepArgumentMismatchException>(() =>
                 ArgumentExtractor.Extract(binding, new PickleStep("Given", "I open the door", null, null)));
+        }
+
+        [Test]
+        public void Extract_ACustomParameterType_UsesItsRegisteredConverter()
+        {
+            var binding = new StepBinding(new Regex(@"the light turns (red|green|blue)"),
+                typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenHue)), new[] { "hue" });
+            var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "the light turns red", null, null));
+            Assert.AreEqual(Hue.Red, args[0]);
+        }
+
+        [Test]
+        public void Extract_ACustomConverterResult_CoercesToAWiderNumericParameterType()
+        {
+            StepPatternCompiler.Unregister("hue");
+            StepPatternCompiler.Register("hue", @"\d+", raw => int.Parse(raw), this); // converter returns int
+            var binding = new StepBinding(new Regex(@"the count is (\d+)"),
+                typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenHueAsLong)), new[] { "hue" }); // parameter is long
+            var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "the count is 7", null, null));
+            Assert.AreEqual(7L, args[0]);
+        }
+
+        [Test]
+        public void Extract_WhenACustomConverterThrows_ThrowsPickleStepArgumentMismatchException()
+        {
+            StepPatternCompiler.Unregister("hue");
+            StepPatternCompiler.Register("hue", "red|green|blue", raw => throw new InvalidOperationException("boom"), this);
+            var binding = new StepBinding(new Regex(@"the light turns (red|green|blue)"),
+                typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenHue)), new[] { "hue" });
+            Assert.Throws<PickleStepArgumentMismatchException>(() =>
+                ArgumentExtractor.Extract(binding, new PickleStep("Given", "the light turns red", null, null)));
+        }
+
+        [Test]
+        public void Extract_WhenACustomConverterResultCannotBeCoerced_ThrowsPickleStepArgumentMismatchException()
+        {
+            StepPatternCompiler.Unregister("hue");
+            StepPatternCompiler.Register("hue", "red|green|blue", raw => new object(), this); // not assignable, not convertible
+            var binding = new StepBinding(new Regex(@"the light turns (red|green|blue)"),
+                typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenHue)), new[] { "hue" });
+            Assert.Throws<PickleStepArgumentMismatchException>(() =>
+                ArgumentExtractor.Extract(binding, new PickleStep("Given", "the light turns red", null, null)));
         }
     }
 }
