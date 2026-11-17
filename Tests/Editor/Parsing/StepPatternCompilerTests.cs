@@ -1,10 +1,16 @@
 using HamerSoft.Pickle.Editor.Parsing;
 using NUnit.Framework;
+#if UNITY_7000_0_OR_NEWER
+using System.Reflection;
+#endif
 
 namespace HamerSoft.Pickle.Tests.Editor.Parsing
 {
     public class StepPatternCompilerTests
     {
+        [TearDown]
+        public void TearDown() => StepPatternCompiler.Unregister("widget");
+
         [Test]
         public void Compile_RawRegex_WhenPatternStartsWithCaret()
         {
@@ -81,5 +87,74 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
             Assert.IsTrue(StepPatternCompiler.Registry.LookupByTypeName("float").UseForSnippets);
             Assert.IsTrue(StepPatternCompiler.Registry.LookupByTypeName("string").UseForSnippets);
         }
+
+        [Test]
+        public void Register_ACustomParameterType_MakesItUsableInACucumberExpression()
+        {
+            StepPatternCompiler.Register("widget", "red|green|blue", raw => raw, new object());
+            var regex = StepPatternCompiler.Compile("the light turns {widget}");
+            var match = regex.Match("the light turns red");
+            Assert.IsTrue(match.Success);
+            Assert.AreEqual("red", match.Groups[1].Value);
+        }
+
+        [Test]
+        public void Register_TheSameNamePatternAndSource_Twice_IsIdempotent()
+        {
+            var source = new object();
+            StepPatternCompiler.Register("widget", "red|green|blue", raw => raw, source);
+            Assert.DoesNotThrow(() => StepPatternCompiler.Register("widget", "red|green|blue", raw => raw, source));
+        }
+
+        [Test]
+        public void Register_TheSameName_WithADifferentPatternOrSource_Throws()
+        {
+            StepPatternCompiler.Register("widget", "red|green|blue", raw => raw, new object());
+            Assert.Throws<PickleParameterTypeConflictException>(() =>
+                StepPatternCompiler.Register("widget", "cyan|magenta", raw => raw, new object()));
+        }
+
+        [TestCase("int")]
+        [TestCase("float")]
+        [TestCase("word")]
+        [TestCase("string")]
+        public void Register_ABuiltInName_Throws(string builtInName)
+        {
+            Assert.Throws<PickleParameterTypeConflictException>(() =>
+                StepPatternCompiler.Register(builtInName, @"\d+", raw => raw, new object()));
+        }
+
+        [Test]
+        public void TryGetConverter_AfterRegistering_ReturnsTheRegisteredConverter()
+        {
+            StepPatternCompiler.Register("widget", "red|green|blue", raw => raw.ToUpperInvariant(), new object());
+            Assert.IsTrue(StepPatternCompiler.TryGetConverter("widget", out var converter));
+            Assert.AreEqual("RED", converter("red"));
+        }
+
+        [Test]
+        public void TryGetConverter_ForAnUnregisteredName_ReturnsFalse()
+        {
+            Assert.IsFalse(StepPatternCompiler.TryGetConverter("no-such-widget", out _));
+        }
+
+        [Test]
+        public void Unregister_RemovesOnlyTheNamedRegistration()
+        {
+            StepPatternCompiler.Register("widget", "red|green|blue", raw => raw, new object());
+            StepPatternCompiler.Unregister("widget");
+            Assert.IsFalse(StepPatternCompiler.TryGetConverter("widget", out _));
+        }
+
+#if UNITY_7000_0_OR_NEWER
+        [Test]
+        public void ClearCustomParameterTypesOnCodeReload_RemovesEveryCustomRegistration()
+        {
+            StepPatternCompiler.Register("widget", "red|green|blue", raw => raw, new object());
+            var clear = typeof(StepPatternCompiler).GetMethod("ClearCustomParameterTypesOnCodeReload", BindingFlags.NonPublic | BindingFlags.Static);
+            clear.Invoke(null, null);
+            Assert.IsFalse(StepPatternCompiler.TryGetConverter("widget", out _));
+        }
+#endif
     }
 }
