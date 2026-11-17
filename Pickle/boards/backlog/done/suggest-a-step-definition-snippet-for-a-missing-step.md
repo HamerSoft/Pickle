@@ -31,13 +31,33 @@ A snippet needs:
 - A method name derived from the step text (e.g. `"the player has {int} gold"` ->
   `ThePlayerHasGold(int gold)` or similar).
 
+## Progress
+
+**2026-11-17:** **Fixed** on branch `feature/missing-step-snippet`
+([PR #10](https://github.com/HamerSoft/Pickle/pull/10)). `PickleMissingStepException` gained
+a mutable `Snippet` property and an overridden `Message` so the same exception instance
+carries the snippet through to both surfaces with no separate plumbing. A new
+`MissingStepSnippetGenerator` (`Editor/Discovery/`) wraps the vendored
+`CucumberExpressions.dll`'s own official snippet generator (`CucumberExpressionGenerator`) -
+already shipped for matching/compiling, previously unused for generation - rather than a
+hand-rolled heuristic. `And`/`But` steps are resolved to their real preceding
+`Given`/`When`/`Then` in `ScenarioStepListBuilder` before a snippet is built, since there's no
+`[And]`/`[But]` attribute. Full design/decision record:
+`docs/superpowers/specs/2026-11-17-missing-step-snippet-design.md` and
+`docs/superpowers/plans/2026-11-17-missing-step-snippet.md`. Verified: 185/185 EditMode,
+6/6 PlayMode, plus a fresh whole-branch review (opus) with no Critical findings.
+
+Not included - the generator never adds a trailing `PickleDataTable`/doc-string parameter
+for a missing step that carries one (`ArgumentExtractor` supports it, but it's outside what
+this card's own worked examples ever needed); left as a possible small follow-up.
+
 ## Open Questions
 
-- Where should the snippet be surfaced - appended to the exception message (shows up directly
-  in the Test Runner's failure output), written to the Pickle text report, logged to the
-  Console, or some combination?
-- Should the generated expression use Cucumber Expressions (`{int}`, `{string}`) or raw regex?
-  Cucumber Expressions match the rest of this codebase's preferred style and are easier to read
-  in a generated snippet.
-- How aggressive should the number/quoted-string detection be - e.g. does `"3rd"` or a hyphenated
-  word risk a wrong placeholder guess that's more confusing than no guess at all?
+- ~~Where should the snippet be surfaced...~~ The exception's own `Message`, since
+  `ScenarioRunner`'s report path and the Test Runner's own failure output both already read
+  `Exception.Message` - no separate plumbing needed for either.
+- ~~Should the generated expression use Cucumber Expressions or raw regex?~~ Cucumber
+  Expressions, via the vendored library's own generator - see above.
+- ~~How aggressive should the number/quoted-string detection be?~~ Exactly as aggressive as
+  the vendored generator already is (delegated entirely, not re-implemented) - its behavior
+  mirrors Cucumber-JVM/behave's own snippet output.
