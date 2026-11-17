@@ -1,0 +1,34 @@
+# Architecture Decision Records
+
+A record of the decisions behind Pickle's design - not just what the code does (see
+[`../ARCHITECTURE.md`](../ARCHITECTURE.md) for that), but why it does it that way, what
+alternatives were on the table, and what it costs.
+
+Each ADR uses the standard four-part format: **Context** (the situation forcing a decision),
+**Decision** (what was chosen), **Consequences** (what that costs or enables), plus
+**References** back to the design doc, plan, PR, or board card the decision came from.
+
+New ADRs are numbered sequentially and never renumbered or deleted - a superseded decision gets
+a new ADR that supersedes it, with the old one's Status updated to say so, so the history stays
+intact.
+
+**Scope:** an ADR records a decision about Pickle itself - its runtime behavior, its public
+API, its architecture, or a hard constraint on how it's built (e.g. UI Toolkit only). Decisions
+about how the *work* gets done - review practices, how progress gets tracked - are a different
+kind of record and don't belong here.
+
+| # | Title | Status |
+|---|-------|--------|
+| [0001](0001-support-mono-and-coreclr.md) | Support both Mono and CoreCLR; verify every change against both | Accepted |
+| [0002](0002-vendor-and-fully-use-upstream-libraries.md) | Vendor official upstream libraries and use their full capability | Accepted |
+| [0003](0003-real-nunit-test-objects.md) | Generate real NUnit test objects, not a custom runner | Accepted |
+| [0004](0004-single-coroutine-runner.md) | Funnel all multi-frame execution through one coroutine runner | Accepted |
+| [0005](0005-scenario-scoped-di.md) | Scenario-scoped DI instead of global/static step state | Accepted |
+| [0006](0006-flatten-the-document-model.md) | Flatten the Gherkin document model | Accepted |
+| [0007](0007-isolate-bad-features-to-one-failing-test.md) | Isolate a bad feature file/outline to one failing test | Accepted |
+| [0008](0008-asmdef-enforced-editor-only-exclusion.md) | Enforce Editor-only exclusion via asmdef, not folder convention | Accepted |
+| [0009](0009-generic-scanners-stay-generic.md) | Keep generic scanners generic; filter test-only fixtures only at the production call site | Accepted |
+| [0010](0010-mandatory-reason-to-disable-a-step-or-hook.md) | Require a mandatory, surfaced reason to disable a step/hook | Accepted |
+| [0011](0011-composition-over-inheritance-for-shared-scan-logic.md) | Prefer composition over inheritance for shared behavior between sibling types | Accepted |
+| [0012](0012-exception-message-as-the-single-failure-surface.md) | Thread failure detail through `Exception.Message` once, not per reporting surface | Accepted |
+| [0013](0013-ui-toolkit-only-for-editor-windows.md) | New Editor windows are UI Toolkit only, no legacy IMGUI | Accepted |

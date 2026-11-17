@@ -60,8 +60,8 @@ the lifetime of the domain - every feature file in that assembly shares one scan
 
 For each step in the case: `StepRegistry.Match(step.Text)` regexes against every registered step's
 compiled pattern, `ArgumentExtractor.Extract` converts the regex captures to the step method's real
-parameter types, and the method is invoked by reflection (`CoroutinePump.Invoke`). If it returns an
-`IEnumerator`, `CoroutinePump.Pump` drives it (and anything it nests) frame by frame. A thrown
+parameter types, and the method is invoked by reflection (`CoroutineRunner.Invoke`). If it returns
+an `IEnumerator`, `CoroutineRunner.Run` drives it (and anything it nests) frame by frame. A thrown
 exception propagates back out through the outer `IEnumerator`'s `MoveNext()` - which is exactly what
 makes NUnit mark the test red, same as any hand-written test.
 

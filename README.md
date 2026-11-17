@@ -126,6 +126,8 @@ waits for it to rotate. It's a complete, working reference for everything above.
   writing a `.feature` file and seeing a result in the Test Runner window.
 - [`docs/CORECLR_SUPPORT.md`](docs/CORECLR_SUPPORT.md) — how Pickle itself handles Unity's
   CoreCLR scripting runtime internally, and what's been verified against it.
+- [`docs/adr/`](docs/adr/README.md) — Architecture Decision Records: not just what the code
+  does, but why, what alternatives were considered, and what it costs.
 
 ## License
 
