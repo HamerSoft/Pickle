@@ -22,7 +22,7 @@ kind of record and don't belong here.
 | [0001](0001-support-mono-and-coreclr.md) | Support both Mono and CoreCLR; verify every change against both | Accepted |
 | [0002](0002-vendor-and-fully-use-upstream-libraries.md) | Vendor official upstream libraries and use their full capability | Accepted |
 | [0003](0003-real-nunit-test-objects.md) | Generate real NUnit test objects, not a custom runner | Accepted |
-| [0004](0004-single-coroutine-pump.md) | Funnel all multi-frame execution through one coroutine pump | Accepted |
+| [0004](0004-single-coroutine-runner.md) | Funnel all multi-frame execution through one coroutine runner | Accepted |
 | [0005](0005-scenario-scoped-di.md) | Scenario-scoped DI instead of global/static step state | Accepted |
 | [0006](0006-flatten-the-document-model.md) | Flatten the Gherkin document model | Accepted |
 | [0007](0007-isolate-bad-features-to-one-failing-test.md) | Isolate a bad feature file/outline to one failing test | Accepted |
@@ -32,4 +32,3 @@ kind of record and don't belong here.
 | [0011](0011-composition-over-inheritance-for-shared-scan-logic.md) | Prefer composition over inheritance for shared behavior between sibling types | Accepted |
 | [0012](0012-exception-message-as-the-single-failure-surface.md) | Thread failure detail through `Exception.Message` once, not per reporting surface | Accepted |
 | [0013](0013-ui-toolkit-only-for-editor-windows.md) | New Editor windows are UI Toolkit only, no legacy IMGUI | Accepted |
-| [0014](0014-never-hand-author-unity-meta-files.md) | Never hand-author Unity `.meta` files | Accepted |

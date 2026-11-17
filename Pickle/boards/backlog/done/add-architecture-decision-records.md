@@ -20,7 +20,7 @@ closed card's own narrative.
 
 **2026-11-17:** **Done**, PR [#11](https://github.com/HamerSoft/Pickle/pull/11) on branch
 `docs/architecture-decision-records`. Read `README.md`, all three `docs/*.md` files, every
-card in `Pickle/boards/backlog/done/`, and this session's own memory file, then wrote 14 ADRs
+card in `Pickle/boards/backlog/done/`, and this session's own memory file, then wrote ADRs
 into a new `docs/adr/` directory (standard Context/Decision/Consequences format, each with a
 `References` section pointing back to its source card/spec/commit), plus an index at
 `docs/adr/README.md`. Cross-referenced from `README.md`'s `## Documentation` list and from
@@ -29,18 +29,28 @@ into a new `docs/adr/` directory (standard Context/Decision/Consequences format,
 Covers: Mono/CoreCLR dual-runtime support and the "always verify both" testing policy;
 vendoring upstream libraries and using their full capability (including this session's own
 `CucumberExpressionGenerator` discovery as a worked example); the core Phase-1 architecture
-choices (real NUnit objects, the single coroutine pump, scenario-scoped DI, the flattened
+choices (real NUnit objects, the single coroutine runner, scenario-scoped DI, the flattened
 document model, isolating a bad feature file to one failing test, asmdef-enforced Editor-only
 exclusion); the registry-scoping/step-disabling design (`[PickleIgnore]`/`[PickleDisabled]`);
 composition over inheritance for shared scan logic; threading failure detail through
-`Exception.Message` once instead of per reporting surface; UI Toolkit-only Editor windows; and
-never hand-authoring `.meta` files.
+`Exception.Message` once instead of per reporting surface; and UI Toolkit-only Editor windows.
 
 A full summary of candidate ADRs was presented for review before any file was written. Two
 initially included - a fresh-reviewer-before-merge policy and ledgering every deliberate
 scope-cut - were dropped after Ruben scoped ADRs to decisions about Pickle itself, not about
 how the work gets done. `docs/adr/README.md` now states that scope explicitly, so a future
 contributor finds the same answer without needing to ask.
+
+**Review fixes (PR #11):** ADR 0014 ("never hand-author Unity `.meta` files") removed per
+Ruben's review comment - it's a Unity-asset-handling convention, not a decision about Pickle's
+own design. ADR 0004 renamed from "coroutine pump" to "coroutine runner" (file renamed to
+`0004-single-coroutine-runner.md`) per Ruben's comment that "pump" reads as filler wording -
+and, checking the actual code while fixing it, the real class has always been named
+`CoroutineRunner`; `CoroutinePump` never existed. `docs/ARCHITECTURE.md` and
+`docs/TEST_DISCOVERY.md` both still referenced the stale `CoroutinePump` name (and a
+non-existent `Pump`/`MaxSynchronousIterations` member) from before this ADR work even started -
+fixed those too while in the area, since an ADR citing code that doesn't exist defeats the
+point of citing it.
 
 ## Open Questions
 

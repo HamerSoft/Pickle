@@ -24,7 +24,7 @@ NUnit TestSuite / TestMethod tree                  (built at domain-reload time)
      |  NUnit / Unity Test Runner drives the test
      v
 ScenarioRunner.Run(...)                             (Execution)
-     |  StepRegistry.Match + ArgumentExtractor.Extract + CoroutinePump.Invoke
+     |  StepRegistry.Match + ArgumentExtractor.Extract + CoroutineRunner.Invoke
      v
 user step methods  <-- ScenarioContainer (per-scenario DI)
      |
@@ -113,7 +113,7 @@ This is where Pickle becomes real NUnit tests.
   and `docs/CORECLR_SUPPORT.md` topic #1.
 - **`ScenarioRunner.Run`** drives one case: runs before-hooks, then each step in order (matched via
   `StepRegistry.Match`, argument-bound via `ArgumentExtractor.Extract`, invoked and — if it returns
-  an `IEnumerator` — pumped via `CoroutinePump`), then after-hooks, recording a `PickleScenarioResult`
+  an `IEnumerator` — driven via `CoroutineRunner`), then after-hooks, recording a `PickleScenarioResult`
   to `ReportAccumulator` and rethrowing the first failure (preserving its original stack trace via
   `ExceptionDispatchInfo`) so the generated NUnit test fails normally. After-hooks always run and the
   result is always recorded — on success, on a step failure, or on a before-hook failure — via a
@@ -122,18 +122,18 @@ This is where Pickle becomes real NUnit tests.
   `s_PendingOwner`) ensures it is still finished off and recorded: either when the *next* scenario
   starts (can wait for frames), or — if there is no next scenario — when the Test Runner reports the
   test or the run as finished (`RunPendingCleanupFor`/`RunPendingCleanup`, called from
-  `PrettyReportCallbacks`), bounded to `CoroutinePump.MaxSynchronousIterations` since neither path can
-  wait for a future frame.
+  `PrettyReportCallbacks`), bounded to `CoroutineRunner.MAX_SYNCHRONOUS_ITERATIONS` since neither path
+  can wait for a future frame.
 - **`HookRegistry`** scans for `[BeforeScenario]`/`[AfterScenario]` methods (`void` or
   `IEnumerator`) and runs them against a scenario's container. Before-hooks stop at the first
   failure; after-hooks all run regardless, with the first failure reported.
-- **`CoroutinePump`** is the single place Pickle invokes user code and pumps coroutines — used by
+- **`CoroutineRunner`** is the single place Pickle invokes user code and drives coroutines — used by
   `ScenarioRunner`, `HookRegistry`, and the built-in `Eventually` step alike, so failures are caught,
   unwrapped (stripping `TargetInvocationException`), and reported identically everywhere.
-  `Pump(inner, onFailure)` flattens **nested** `IEnumerator`s (e.g. `yield return Helper();`) onto an
+  `Run(inner, onFailure)` flattens **nested** `IEnumerator`s (e.g. `yield return Helper();`) onto an
   explicit stack rather than yielding them opaquely to Unity's own runner, so a failure at any nesting
   depth is caught by Pickle, not left to escape uncaught into the Test Runner. Every enumerator on the
-  stack is disposed, innermost-first, when pumping ends for any reason. `RunSynchronously` is a
+  stack is disposed, innermost-first, when the run ends for any reason. `RunSynchronously` is a
   bounded, non-frame-waiting fallback for cleanup paths (dispose, run/test-finished callbacks) that
   cannot yield back to Unity's frame loop.
 - **`BuiltInSteps/EventuallySteps`** provides `[Then(@"^eventually (.*) within (\d+) seconds?$")]`:
@@ -170,7 +170,7 @@ quick-reference summary.
   because they *are* `TestMethod`/`TestSuite` instances built by NUnit's own builder, wrapping a real
   reflected method.
 - **Coroutines are the only multi-frame mechanism**, and they all funnel through one place
-  (`CoroutinePump`) so exception handling, unwrapping, and disposal are identical whether the
+  (`CoroutineRunner`) so exception handling, unwrapping, and disposal are identical whether the
   `IEnumerator` came from a step, a hook, or the built-in retry step, and whether it's nested one or
   several levels deep.
 - **Scenario-scoped DI, not global state.** A fresh `ScenarioContainer` per scenario means step
