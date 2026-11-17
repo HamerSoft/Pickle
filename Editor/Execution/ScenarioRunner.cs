@@ -199,6 +199,8 @@ namespace HamerSoft.Pickle.Editor.Execution
                         catch (Exception e)
                         {
                             failure = CoroutineRunner.Unwrap(e);
+                            if (failure is PickleMissingStepException missing)
+                                missing.Snippet = MissingStepSnippetGenerator.Generate(step.Keyword, step.Text);
                             stepResults.Add(new PickleStepResult(step.Text, false, failure.Message));
                             break;
                         }
