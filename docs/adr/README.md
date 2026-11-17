@@ -12,6 +12,11 @@ New ADRs are numbered sequentially and never renumbered or deleted - a supersede
 a new ADR that supersedes it, with the old one's Status updated to say so, so the history stays
 intact.
 
+**Scope:** an ADR records a decision about Pickle itself - its runtime behavior, its public
+API, its architecture, or a hard constraint on how it's built (e.g. UI Toolkit only). Decisions
+about how the *work* gets done - review practices, how progress gets tracked - are a different
+kind of record and don't belong here.
+
 | # | Title | Status |
 |---|-------|--------|
 | [0001](0001-support-mono-and-coreclr.md) | Support both Mono and CoreCLR; verify every change against both | Accepted |
@@ -28,5 +33,3 @@ intact.
 | [0012](0012-exception-message-as-the-single-failure-surface.md) | Thread failure detail through `Exception.Message` once, not per reporting surface | Accepted |
 | [0013](0013-ui-toolkit-only-for-editor-windows.md) | New Editor windows are UI Toolkit only, no legacy IMGUI | Accepted |
 | [0014](0014-never-hand-author-unity-meta-files.md) | Never hand-author Unity `.meta` files | Accepted |
-| [0015](0015-fresh-reviewer-before-merge.md) | Require a fresh, most-capable-model whole-branch review before merge | Accepted |
-| [0016](0016-ledger-every-deliberate-scope-cut.md) | Record every deliberate scope-cut as an explicit ruling with its cost-if-wrong | Accepted |
