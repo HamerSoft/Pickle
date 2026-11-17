@@ -40,8 +40,13 @@ required, so a call site cannot omit it silently.
 
 ## Consequences
 
-- Existing hooks are unaffected. Untagged hooks keep running unconditionally, and the public
-  `RunBeforeScenario(container)`/`RunAfterScenario(container)` overloads keep their signatures.
+- Existing hooks are unaffected. Untagged hooks keep running unconditionally, and the change is
+  source-compatible: existing calls to the public `BeforeScenarioAttribute`/`AfterScenarioAttribute`
+  constructors and to `RunBeforeScenario(container)`/`RunAfterScenario(container)` still compile
+  unchanged, because the new tag parameters are `params string[]` or optional. It is not binary-compatible
+  - these are still new signatures (a `params string[] tags` constructor parameter, a new optional
+  `scenarioTags` parameter), so a precompiled consumer DLL built against the old package would hit
+  missing-member failures until it is recompiled.
 - `PickleScenarioCase.Tags` changes meaning from "this row's Examples tags" to "every tag this
   case carries." Code that read it expecting only the row tags will see the wider set.
 - A hook can be limited to matching scenarios without hand-rolled `TestContext` checks inside the

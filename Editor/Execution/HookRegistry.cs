@@ -9,28 +9,28 @@ namespace HamerSoft.Pickle.Editor.Execution
 {
     /// <summary>
     /// Marks a method to run before each scenario. May return <c>void</c> or <see cref="IEnumerator"/>. With no
-    /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
+    /// tags, always runs; with tags, runs only when the scenario carries at least one of them.
     /// </summary>
     [AttributeUsage(AttributeTargets.Method)]
     public class BeforeScenarioAttribute : Attribute
     {
         public IReadOnlyList<string> Tags { get; }
 
-        public BeforeScenarioAttribute(params string[] tags) =>
-            Tags = (tags ?? Array.Empty<string>()).Select(ScenarioStepListBuilder.StripTagPrefix).ToArray();
+        /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.</summary>
+        public BeforeScenarioAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
     }
 
     /// <summary>
     /// Marks a method to run after each scenario. May return <c>void</c> or <see cref="IEnumerator"/>. With no
-    /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
+    /// tags, always runs; with tags, runs only when the scenario carries at least one of them.
     /// </summary>
     [AttributeUsage(AttributeTargets.Method)]
     public class AfterScenarioAttribute : Attribute
     {
         public IReadOnlyList<string> Tags { get; }
 
-        public AfterScenarioAttribute(params string[] tags) =>
-            Tags = (tags ?? Array.Empty<string>()).Select(ScenarioStepListBuilder.StripTagPrefix).ToArray();
+        /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.</summary>
+        public AfterScenarioAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
     }
 
     /// <summary>A hook method that threw, together with the (unwrapped) exception it threw.</summary>
@@ -119,14 +119,14 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
         /// </summary>
         public void AddBeforeScenario(MethodInfo method, IReadOnlyList<string> tags = null) =>
-            _beforeHooks.Add(new HookEntry(method, (tags ?? Array.Empty<string>()).Select(ScenarioStepListBuilder.StripTagPrefix).ToArray()));
+            _beforeHooks.Add(new HookEntry(method, NormalizeTags(tags)));
 
         /// <summary>
         /// Registers <paramref name="method"/> as an after-scenario hook, without needing the attribute. With no
         /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
         /// </summary>
         public void AddAfterScenario(MethodInfo method, IReadOnlyList<string> tags = null) =>
-            _afterHooks.Add(new HookEntry(method, (tags ?? Array.Empty<string>()).Select(ScenarioStepListBuilder.StripTagPrefix).ToArray()));
+            _afterHooks.Add(new HookEntry(method, NormalizeTags(tags)));
 
         /// <summary>
         /// Runs every before-scenario hook, in discovery order, pumping any coroutine hooks to completion. Stops at
@@ -235,5 +235,16 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// <summary>A hook with no tags always runs; a tagged hook runs when at least one of its tags is also one of <paramref name="scenarioTags"/>.</summary>
         private static bool Matches(IReadOnlyList<string> hookTags, IReadOnlyList<string> scenarioTags) =>
             hookTags.Count == 0 || hookTags.Any(t => scenarioTags.Contains(t));
+
+        /// <summary>
+        /// Normalizes a raw hook tag list: a <c>null</c> <paramref name="tags"/> becomes an empty result (matching
+        /// "no tags" behavior), <c>null</c> or empty-string entries are skipped rather than throwing, and every
+        /// remaining entry has its leading <c>@</c> stripped via <see cref="ScenarioStepListBuilder.StripTagPrefix"/>.
+        /// </summary>
+        internal static IReadOnlyList<string> NormalizeTags(IEnumerable<string> tags) =>
+            (tags ?? Array.Empty<string>())
+            .Where(t => !string.IsNullOrEmpty(t))
+            .Select(ScenarioStepListBuilder.StripTagPrefix)
+            .ToArray();
     }
 }

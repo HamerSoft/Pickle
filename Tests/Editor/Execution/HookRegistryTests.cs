@@ -144,6 +144,26 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void RunBeforeScenario_WithScenarioTags_MatchesOnTheSecondTagOfAMultiTagHook()
+        {
+            // RunBeforeScenario_WithScenarioTags_RunsUntaggedHooks_AndHooksWhoseTagsIntersect only proves a
+            // scenario tagged ["ui"] matches UiOrSmoke's first tag. This exercises the OR semantics on the
+            // *second* tag, so a regression like `hookTags[0]`/`.First()` replacing the real `Any(...)` check
+            // would be caught here even though it would pass the other test.
+            TaggedHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(TaggedHooks));
+
+            var e = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "smoke" });
+            while (e.MoveNext()) { }
+
+            CollectionAssert.Contains(TaggedHooks.Calls, "untagged");
+            CollectionAssert.Contains(TaggedHooks.Calls, "ui-or-smoke");
+            CollectionAssert.DoesNotContain(TaggedHooks.Calls, "ui");
+            CollectionAssert.DoesNotContain(TaggedHooks.Calls, "needs-data");
+        }
+
+        [Test]
         public void RunBeforeScenario_WithNoMatchingScenarioTags_OnlyRunsTheUntaggedHooks()
         {
             TaggedHooks.Calls.Clear();
@@ -175,6 +195,40 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             var method = typeof(TaggedHooks).GetMethod(nameof(TaggedHooks.NeedsDataOnly));
             var attribute = method.GetCustomAttribute<BeforeScenarioAttribute>();
             Assert.AreEqual(new[] { "needs-data" }, attribute.Tags);
+        }
+
+        [Test]
+        public void AfterScenarioAttribute_StripsALeadingAtFromItsTags()
+        {
+            // AfterScenarioAttribute has its own, separately-written constructor from BeforeScenarioAttribute's,
+            // so the Before test above does not cover it.
+            var attribute = new AfterScenarioAttribute("@needs-data");
+            Assert.AreEqual(new[] { "needs-data" }, attribute.Tags);
+        }
+
+        [Test]
+        public void BeforeScenarioAttribute_WithANullTagEntry_DoesNotThrow_AndKeepsTheGoodTag()
+        {
+            // A bad entry in the array (e.g. [BeforeScenario((string)null)]) must not NRE deep inside the
+            // tag-stripping logic; it should just be skipped, leaving the other, valid tags usable.
+            var attribute = new BeforeScenarioAttribute("ui", null, "");
+            Assert.AreEqual(new[] { "ui" }, attribute.Tags);
+        }
+
+        [Test]
+        public void AddBeforeScenario_WithANullTagEntry_DoesNotThrow_AndStillFiltersOnTheGoodTag()
+        {
+            FakeHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.AddBeforeScenario(typeof(FakeHooks).GetMethod(nameof(FakeHooks.Before)), new[] { "ui", null });
+
+            var miss = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "other" });
+            while (miss.MoveNext()) { }
+            Assert.IsEmpty(FakeHooks.Calls);
+
+            var hit = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "ui" });
+            while (hit.MoveNext()) { }
+            Assert.AreEqual(new[] { "before" }, FakeHooks.Calls);
         }
 
         [Test]
