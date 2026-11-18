@@ -34,3 +34,4 @@ kind of record and don't belong here.
 | [0013](0013-ui-toolkit-only-for-editor-windows.md) | New Editor windows are UI Toolkit only, no legacy IMGUI | Accepted |
 | [0014](0014-tag-scoped-hooks.md) | Tag-scoped BeforeScenario/AfterScenario hooks | Accepted |
 | [0015](0015-custom-parameter-types.md) | Support registering custom Cucumber Expression parameter types | Accepted |
+| [0016](0016-step-level-hooks.md) | BeforeStep/AfterStep hooks | Accepted |

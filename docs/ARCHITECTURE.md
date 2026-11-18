@@ -123,9 +123,10 @@ This is where Pickle becomes real NUnit tests.
   the domain on Mono. Under CoreCLR, where a recompile no longer tears down the whole domain, that
   cache is cleared explicitly instead - see `ClearCacheOnCodeReload`/`[ClearCacheBetweenCodeLoads]`
   and `docs/CORECLR_SUPPORT.md` topic #1.
-- **`ScenarioRunner.Run`** drives one case: runs before-hooks, then each step in order (matched via
-  `StepRegistry.Match`, argument-bound via `ArgumentExtractor.Extract`, invoked and — if it returns
-  an `IEnumerator` — driven via `CoroutineRunner`), then after-hooks, recording a `PickleScenarioResult`
+- **`ScenarioRunner.Run`** drives one case: runs before-hooks, then each step in order (wrapped by a
+  `[BeforeStep]`/`[AfterStep]` pass, matched via `StepRegistry.Match`, argument-bound via
+  `ArgumentExtractor.Extract`, invoked and — if it returns an `IEnumerator` — driven via
+  `CoroutineRunner`), then after-hooks, recording a `PickleScenarioResult`
   to `ReportAccumulator` and rethrowing the first failure (preserving its original stack trace via
   `ExceptionDispatchInfo`) so the generated NUnit test fails normally. After-hooks always run and the
   result is always recorded — on success, on a step failure, or on a before-hook failure — via a
@@ -136,11 +137,17 @@ This is where Pickle becomes real NUnit tests.
   test or the run as finished (`RunPendingCleanupFor`/`RunPendingCleanup`, called from
   `PrettyReportCallbacks`), bounded to `CoroutineRunner.MAX_SYNCHRONOUS_ITERATIONS` since neither path
   can wait for a future frame.
-- **`HookRegistry`** scans for `[BeforeScenario]`/`[AfterScenario]` methods (`void` or
-  `IEnumerator`) and runs them against a scenario's container. A hook may be scoped to one or more
-  tags (`[BeforeScenario("ui", "smoke")]`, OR semantics); it is skipped for a scenario carrying none
-  of them, matched against `PickleScenarioCase.Tags`. Untagged hooks run for every scenario. Before-hooks
-  stop at the first failure; after-hooks all run regardless, with the first failure reported.
+- **`HookRegistry`** scans for `[BeforeScenario]`/`[AfterScenario]` **and** `[BeforeStep]`/`[AfterStep]`
+  methods (`void` or `IEnumerator`) and runs them against a scenario's container. A hook may be
+  scoped to one or more tags (`[BeforeScenario("ui", "smoke")]`, OR semantics); it is skipped for a
+  scenario carrying none of them, matched against `PickleScenarioCase.Tags` — step hooks are scoped
+  by the same scenario tags, not by anything about the individual step. Untagged hooks run for every
+  scenario. Before-hooks (scenario- or step-level) stop at the first failure; after-hooks all run
+  regardless, with the first failure reported. `[BeforeStep]`/`[AfterStep]` run around every step in
+  `ScenarioRunner.Run`'s per-step loop: `AfterStep` always runs for the step it wraps — passed,
+  failed, or skipped because its own `BeforeStep` hook failed — and a hook or step class learns the
+  current step and its outcome through a constructor-injectable `IStepContext` (mutated in place by
+  `ScenarioRunner`, the same way `EventuallySteps` gets `IStepClock`), never a method parameter.
 - **`CoroutineRunner`** is the single place Pickle invokes user code and drives coroutines — used by
   `ScenarioRunner`, `HookRegistry`, and the built-in `Eventually` step alike, so failures are caught,
   unwrapped (stripping `TargetInvocationException`), and reported identically everywhere.
