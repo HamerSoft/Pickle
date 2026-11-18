@@ -242,10 +242,14 @@ public void Resolve_InjectsTheFeatureContainerItself_IntoAClassThatAsksForIt()
 }
 
 [Test]
-public void Resolve_WithNoFeatureContainerParent_NeverResolvesAFeatureContainer()
+public void Resolve_WithNoFeatureContainerParent_StillConstructsAFreshEmptyFeatureContainer_WhenAskedForOne()
 {
+    // No parent means Resolve falls through to its normal "construct fresh" path for FeatureContainer like
+    // any other type - FeatureContainer has an implicit public parameterless constructor, so this succeeds
+    // with an empty, throwaway instance rather than throwing. Harmless: nothing else ever sees it.
     var container = new ScenarioContainer();
-    Assert.Throws<InvalidOperationException>(() => container.Resolve(typeof(NeedsFeatureContainer)));
+    var steps = (NeedsFeatureContainer)container.Resolve(typeof(NeedsFeatureContainer));
+    Assert.IsNotNull(steps.Features);
 }
 ```
 
@@ -666,7 +670,7 @@ Inside the main `try` block, right after `container.Register<IStepContext>(stepC
 ```csharp
 if (feature != null && feature.MarkScenarioStarted())
 {
-    RegisterPendingAfterFeature(feature);
+    RegisterPendingAfterFeature(feature, hooks);
     var beforeFeatureFailures = new List<HookFailure>();
     var beforeFeature = hooks.RunBeforeFeature(container, feature.FeatureTags, beforeFeatureFailures);
     try
@@ -718,12 +722,12 @@ if (feature != null && feature.MarkScenarioFinished())
 }
 ```
 
-Add two small private static helpers (used here and by Task 5):
+Add two small private static helpers (used here and by Task 5). The pending set stores each feature's `HookRegistry` alongside it - **not** `feature.Hooks` (which would re-trigger `PickleFeatureRun`'s own lazy assembly scan and could resolve a different registry than the one this scenario actually ran with, something every unit test in this plan relies on being exact since they build `HookRegistry`s by hand via `Add*`, not attribute scanning):
 
 ```csharp
-private static readonly HashSet<PickleFeatureRun> PendingAfterFeature = new HashSet<PickleFeatureRun>();
+private static readonly Dictionary<PickleFeatureRun, HookRegistry> PendingAfterFeature = new Dictionary<PickleFeatureRun, HookRegistry>();
 
-private static void RegisterPendingAfterFeature(PickleFeatureRun feature) => PendingAfterFeature.Add(feature);
+private static void RegisterPendingAfterFeature(PickleFeatureRun feature, HookRegistry hooks) => PendingAfterFeature[feature] = hooks;
 private static void UnregisterPendingAfterFeature(PickleFeatureRun feature) => PendingAfterFeature.Remove(feature);
 ```
 
@@ -939,6 +943,8 @@ Expected: FAIL to compile (`RunPendingAfterFeatures` doesn't exist; `PrettyRepor
 
 - [ ] **Step 3: Implement**
 
+Add `using System.Linq;` to `ScenarioRunner.cs`'s usings (not there today - needed below for `PendingAfterFeature.ToArray()`).
+
 In `ScenarioRunner.cs`'s `Cleanup()` local function (inside `Run`), inside the existing `if (!afterHooksStarted) { ... }` block, right after the existing `after`-pump's `finally` (which disposes it and records `afterFailures`) and before `finished = true;`, insert:
 
 ```csharp
@@ -971,18 +977,18 @@ Add, next to `RunPendingCleanup`:
 /// </summary>
 internal static void RunPendingAfterFeatures()
 {
-    foreach (var feature in PendingAfterFeature.ToArray())
+    foreach (var entry in PendingAfterFeature.ToArray())
     {
-        RunBounded(RunAfterFeatureAndRecord(feature));
+        RunBounded(RunAfterFeatureAndRecord(entry.Key, entry.Value));
     }
 }
 
-private static IEnumerator RunAfterFeatureAndRecord(PickleFeatureRun feature)
+private static IEnumerator RunAfterFeatureAndRecord(PickleFeatureRun feature, HookRegistry hooks)
 {
     var stepResults = new List<PickleStepResult>();
     var failures = new List<HookFailure>();
     var container = new ScenarioContainer(feature.FeatureContainer);
-    var after = feature.Hooks.RunAfterFeature(container, feature.FeatureTags, failures);
+    var after = hooks.RunAfterFeature(container, feature.FeatureTags, failures);
     try
     {
         while (after.MoveNext())
@@ -1005,8 +1011,6 @@ private static IEnumerator RunAfterFeatureAndRecord(PickleFeatureRun feature)
     });
 }
 ```
-
-(`feature.Hooks` already exists on `PickleFeatureRun` - the same `HookRegistry` `Run` was called with.)
 
 In `PrettyReportCallbacks.cs`: change `private class Callbacks : ICallbacks` to `internal class Callbacks : ICallbacks`. Implement `RunStarted`:
 
