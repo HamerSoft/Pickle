@@ -72,7 +72,9 @@ namespace HamerSoft.Pickle.Editor.Execution
         private TestSuite BuildFeatureSuite(ITypeInfo markerType, string suiteName, PickleFeature feature)
         {
             var suite = CreateSuite(markerType, suiteName);
-            var run = new PickleFeatureRun(suite.Name, markerType.Assembly);
+            var featureTags = feature.Tags.Select(ScenarioStepListBuilder.StripTagPrefix).Distinct().ToList();
+            var run = new PickleFeatureRun(suite.Name, markerType.Assembly, featureTags);
+            PickleFeatureRun.FeatureSuitesByFullName[suite.FullName] = run;
             var usedTestNames = new HashSet<string>();
 
             foreach (var scenario in feature.Scenarios)
@@ -103,6 +105,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                 {
                     var testName = UniqueName(scenarioCase.TestName, usedTestNames);
                     var test = BuildScenarioTest(markerType, suite, testName, run, scenarioCase);
+                    run.ScenarioTestNames.Add(test.FullName);
                     // scenarioCase.Tags is already the full feature + scenario + Examples-row tag set, stripped and deduplicated.
                     foreach (var tag in scenarioCase.Tags)
                         test.Properties.Add(PropertyNames.Category, tag);
@@ -206,6 +209,8 @@ namespace HamerSoft.Pickle.Editor.Execution
         static readonly object CacheLock = new object();
         static readonly Dictionary<Assembly, StepAndHookRegistries> Cache = new Dictionary<Assembly, StepAndHookRegistries>();
 
+        internal static readonly Dictionary<string, PickleFeatureRun> FeatureSuitesByFullName = new Dictionary<string, PickleFeatureRun>();
+
 #if UNITY_7000_0_OR_NEWER
         [ClearCacheBetweenCodeLoads]
         static void ClearCacheOnCodeReload()
@@ -213,24 +218,88 @@ namespace HamerSoft.Pickle.Editor.Execution
             lock (CacheLock)
             {
                 Cache.Clear();
+                FeatureSuitesByFullName.Clear();
             }
         }
 #endif
 
         readonly Assembly _stepAssembly;
         StepAndHookRegistries _registries;
+        FeatureContainer _featureContainer;
 
         public string FeatureName { get; }
 
-        public PickleFeatureRun(string featureName, Assembly stepAssembly)
+        public IReadOnlyList<string> FeatureTags { get; }
+
+        internal readonly HashSet<string> ScenarioTestNames = new HashSet<string>();
+
+        public PickleFeatureRun(string featureName, Assembly stepAssembly, IReadOnlyList<string> featureTags = null)
         {
             FeatureName = featureName;
             _stepAssembly = stepAssembly;
+            FeatureTags = featureTags ?? Array.Empty<string>();
         }
 
         public StepRegistry Registry => Registries.Steps;
 
         public HookRegistry Hooks => Registries.Hooks;
+
+        public FeatureContainer FeatureContainer => _featureContainer ??= new FeatureContainer();
+
+        public int? ScheduledCount { get; private set; }
+        int _started;
+        int _finished;
+
+        internal void SetScheduledCount(int count)
+        {
+            ScheduledCount = count;
+            _started = 0;
+            _finished = 0;
+        }
+
+        /// <summary>Returns true the first time this is called since the last <see cref="SetScheduledCount"/> (or ever, if it was never called).</summary>
+        internal bool MarkScenarioStarted()
+        {
+            _started++;
+            if (ScheduledCount == null)
+            {
+                // No real ScheduledCount was ever set (a direct ScenarioRunner.Run caller bypassing
+                // GherkinSuiteAttribute/PrettyReportCallbacks entirely - every unit test that doesn't call
+                // SetScheduledCount): every call here is its own independent "first", so the lazily-built
+                // FeatureContainer must not survive from one such "first" to the next, or a BeforeFeature hook's
+                // registrations would leak from one scenario into the next scenario's supposedly-fresh "first".
+                // Reset happens here (before BeforeFeature itself runs and might access FeatureContainer), not on
+                // every call unconditionally - when a real ScheduledCount is set there is only ever one genuine
+                // "first", and resetting there would wipe out that feature's own registrations before AfterFeature
+                // or the rest of its scenarios ever see them.
+                _featureContainer = null;
+                return true;
+            }
+
+            return _started == 1;
+        }
+
+        /// <summary>Returns true once <see cref="ScheduledCount"/> scenarios have finished (or on every call, if it was never set).</summary>
+        internal bool MarkScenarioFinished()
+        {
+            _finished++;
+            return ScheduledCount == null || _finished >= ScheduledCount.Value;
+        }
+
+        /// <summary>
+        /// Builds a fresh <see cref="ScenarioContainer"/> parented on this feature's <see cref="FeatureContainer"/>
+        /// and pre-registered with this feature's <see cref="StepRegistry"/> and a fresh <see cref="UnityStepClock"/> -
+        /// the baseline registrations every scenario (whether run normally or forced by the <c>AfterFeature</c>
+        /// backstop) needs available to resolve. The one shared place both <see cref="PickleScenarioTestMethods.RunPickleScenario"/>
+        /// and <see cref="ScenarioRunner"/>'s run-end backstop build their container from, so the two can't drift apart.
+        /// </summary>
+        internal ScenarioContainer BuildScenarioContainer()
+        {
+            var container = new ScenarioContainer(FeatureContainer);
+            container.Register(Registry);
+            container.Register<IStepClock>(new UnityStepClock());
+            return container;
+        }
 
         StepAndHookRegistries Registries
         {
@@ -322,10 +391,8 @@ namespace HamerSoft.Pickle.Editor.Execution
         public static IEnumerator RunPickleScenario(PickleFeatureRun feature, PickleScenarioCase scenarioCase)
         {
             var registry = feature.Registry;
-            var container = new ScenarioContainer();
-            container.Register(registry);
-            container.Register<IStepClock>(new UnityStepClock());
-            return ScenarioRunner.Run(scenarioCase, feature.FeatureName, registry, container, feature.Hooks);
+            var container = feature.BuildScenarioContainer();
+            return ScenarioRunner.Run(scenarioCase, feature.FeatureName, registry, container, feature.Hooks, feature);
         }
 
         /// <summary>Stands in for input Pickle could not turn into runnable scenarios (a feature file that failed to parse, an outline that could not be expanded).</summary>

@@ -92,7 +92,13 @@ and falls back to `Convert.ChangeType` for built-ins and raw-regex captures. See
   scenarios. It self-registers (`Resolve(typeof(ScenarioContainer))` returns the container itself,
   not a fresh empty one), which is what lets a step class (e.g. the built-in `Eventually`) ask for
   the container and resolve its own dependencies through it. Constructor cycles are detected and
-  reported as `PickleCircularDependencyException`.
+  reported as `PickleCircularDependencyException`. It takes an optional `FeatureContainer` parent:
+  `Resolve` checks that parent before constructing a type fresh, so a dependency registered into the
+  feature tier is shared across the feature's scenarios while step and hook constructors look
+  unchanged. Without a parent, resolution is exactly as before. See ADR 0017.
+- **`FeatureContainer`** is the DI tier parallel to `ScenarioContainer`, living for one whole feature
+  file (held on `PickleFeatureRun`). It never auto-constructs anything - only what a `[BeforeFeature]`
+  hook explicitly `Register`s is feature-scoped. See ADR 0017.
 - **`FeatureFileLocator`** finds the `.feature` files under a test assembly's `.asmdef` folder,
   stopping recursion at any nested `.asmdef`/`.asmref` boundary (so a sub-assembly's feature files
   are never built twice), and sorts results ordinally for deterministic test ordering across
@@ -118,12 +124,32 @@ This is where Pickle becomes real NUnit tests.
   an attribute, so a synthetic or wrapped method would silently run as a plain `[Test]` instead of a
   frame-pumped `[UnityTest]`. A feature file that fails to parse, or a scenario whose outline can't
   be expanded, becomes one failing placeholder test instead of aborting the whole suite build.
-  `PickleFeatureRun` lazily builds and caches one `StepRegistry`/`HookRegistry` pair per test
-  assembly (scanning that assembly plus Pickle's own, for the built-in steps), for the lifetime of
-  the domain on Mono. Under CoreCLR, where a recompile no longer tears down the whole domain, that
+  `PickleFeatureRun` also carries its feature's tags, a lazily-built `FeatureContainer`, its real
+  scenario test names, and a `ScheduledCount` - the number of those scenarios `PrettyReportCallbacks`
+  counts in the tree `RunStarted` hands it (see Reporting). That tree is Unity's full, *unfiltered*
+  loaded test tree, so `ScheduledCount` is only reliable for a genuinely unfiltered run; a second,
+  filter-correct mechanism (below) covers `AfterFeature` under any real filter.
+  `BuildScenarioContainer()` builds this feature's scenario-scoped `ScenarioContainer`, parented on its
+  `FeatureContainer` and pre-registered with its `StepRegistry` and a fresh `UnityStepClock` - the one
+  place both `RunPickleScenario` and the `AfterFeature` backstop below build that container from, so the
+  two can't drift apart. It lazily builds
+  and caches one `StepRegistry`/`HookRegistry` pair per test assembly (scanning that assembly plus
+  Pickle's own, for the built-in steps), for the lifetime of the domain on Mono. Under CoreCLR, where a recompile no longer tears down the whole domain, that
   cache is cleared explicitly instead - see `ClearCacheOnCodeReload`/`[ClearCacheBetweenCodeLoads]`
   and `docs/CORECLR_SUPPORT.md` topic #1.
-- **`ScenarioRunner.Run`** drives one case: runs before-hooks, then each step in order (wrapped by a
+- **`ScenarioRunner.Run`** drives one case. When given its `PickleFeatureRun`, it also fires
+  `[BeforeFeature]` before the first scheduled scenario of that feature to start and `[AfterFeature]`
+  after the last to finish, so a filtered subset still gets exactly one pair. `AfterFeature` is
+  guaranteed on three paths: the normal end of `Run` (the only one able to let a genuine multi-frame
+  hook wait across real frames), the abandoned-scenario `Cleanup()` path, and the bounded/synchronous
+  `RunPendingAfterFeatures` backstop - called both from `PrettyReportCallbacks.Callbacks.TestFinished`
+  when a feature's own suite node finishes (filter-correct by construction, since Unity's
+  `TestStarted`/`TestFinished` bracket exactly a suite's actually-selected children - the common trigger
+  under any real filter, firing promptly rather than waiting for the whole run) and from `RunFinished`
+  as the final catch-all for a feature still pending when the run ends. `RunPendingAfterFeatures`'
+  per-feature routine records a report entry only when there is something genuine to say (a failure, or
+  a cut-short pump), never a fake "nothing happened" entry. See ADR 0017.
+  For each case it runs before-hooks, then each step in order (wrapped by a
   `[BeforeStep]`/`[AfterStep]` pass, matched via `StepRegistry.Match`, argument-bound via
   `ArgumentExtractor.Extract`, invoked and — if it returns an `IEnumerator` — driven via
   `CoroutineRunner`), then after-hooks, recording a `PickleScenarioResult`
@@ -137,9 +163,11 @@ This is where Pickle becomes real NUnit tests.
   test or the run as finished (`RunPendingCleanupFor`/`RunPendingCleanup`, called from
   `PrettyReportCallbacks`), bounded to `CoroutineRunner.MAX_SYNCHRONOUS_ITERATIONS` since neither path
   can wait for a future frame.
-- **`HookRegistry`** scans for `[BeforeScenario]`/`[AfterScenario]` **and** `[BeforeStep]`/`[AfterStep]`
-  methods (`void` or `IEnumerator`) and runs them against a scenario's container. A hook may be
-  scoped to one or more tags (`[BeforeScenario("ui", "smoke")]`, OR semantics); it is skipped for a
+- **`HookRegistry`** scans for `[BeforeScenario]`/`[AfterScenario]`, `[BeforeStep]`/`[AfterStep]`, **and**
+  `[BeforeFeature]`/`[AfterFeature]` methods (`void` or `IEnumerator`) and runs them against a scenario's
+  container. Feature hooks are tag-scoped against the feature's own tags (`PickleFeature.Tags`), not a
+  scenario's, so `[BeforeFeature("slow")]` runs when the feature file carries `@slow`. See ADR 0017.
+  A hook may be scoped to one or more tags (`[BeforeScenario("ui", "smoke")]`, OR semantics); it is skipped for a
   scenario carrying none of them, matched against `PickleScenarioCase.Tags` — step hooks are scoped
   by the same scenario tags, not by anything about the individual step. Untagged hooks run for every
   scenario. Before-hooks (scenario- or step-level) stop at the first failure; after-hooks all run
@@ -168,10 +196,20 @@ This is where Pickle becomes real NUnit tests.
 ### Reporting (`Editor/Reporting`)
 
 `ReportAccumulator` is a process-wide buffer `ScenarioRunner` records into as scenarios finish.
-`PrettyReportCallbacks` (`[InitializeOnLoad]`) registers with Unity's `TestRunnerApi` and, on
-`RunFinished`, finishes any still-pending abandoned scenario and drains the accumulator through
+`PrettyReportCallbacks` (`[InitializeOnLoad]`) registers with Unity's `TestRunnerApi`. On `RunStarted` it
+walks the test tree it is handed to compute each feature's `ScheduledCount` for that run - that tree is
+actually Unity's full, *unfiltered* loaded test tree (`ICallbacks.RunStarted`'s own doc says so), so
+`ScheduledCount` is correct only for a genuinely unfiltered run. On `TestFinished` it also catches a
+feature whose own suite node just finished and forces its still-pending `AfterFeature`
+(`ScenarioRunner.RunPendingAfterFeatures()`) - `TestStarted`/`TestFinished` fire for suite-level nodes
+too, bracketing exactly a suite's actually-selected children, so this is filter-correct by construction
+and is what actually fires `AfterFeature` promptly under any real filter, where `ScheduledCount` cannot.
+On `RunFinished` it finishes any still-pending abandoned scenario, forces `AfterFeature` for any feature
+still awaiting it (the final catch-all, for a feature still pending when the whole run ends), and drains
+the accumulator through
 `PrettyReportWriter` to `<project>/Logs/pickle-report.txt` — a plain-text, per-feature/scenario/step
-pass-fail report alongside Unity's own editor log.
+pass-fail report alongside Unity's own editor log. See ADR 0017 and the spec's "Addendum
+(post-implementation correction)" for the full story.
 
 ### Tooling (`Editor/Tooling`)
 

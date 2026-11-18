@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -32,6 +33,39 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
 
         [Given("the light turns {color}")]
         public void TheLightTurns(Color color) => Captured = color;
+    }
+
+    class SharedSceneLoader { public int LoadCount; }
+
+    // Deliberately NOT [PickleIgnore], same reasoning as ColorParameterTypeSteps above: BuildFeatureSuite's
+    // PickleFeatureRun always scans the real markerType.Assembly for its HookRegistry/StepRegistry (there is no
+    // way to hand it a pre-built one), so proving the real end-to-end pipeline requires real attribute discovery.
+    // Both hooks are untagged, so they also fire for every *other* feature built anywhere else in this assembly's
+    // tests - harmless (each feature gets its own FeatureContainer; nothing else asserts on EndToEndFeatureHooks.Calls
+    // or uses the step text "the scene is loaded"), but worth knowing before adding an unrelated feature/test here.
+    class EndToEndFeatureHooks
+    {
+        public static List<string> Calls = new();
+        private readonly FeatureContainer _features;
+        public EndToEndFeatureHooks(FeatureContainer features) => _features = features;
+
+        [BeforeFeature]
+        public void Before()
+        {
+            Calls.Add("before-feature");
+            _features.Register(new SharedSceneLoader { LoadCount = 1 });
+        }
+
+        [AfterFeature] public void After() => Calls.Add("after-feature");
+    }
+
+    class SceneLoaderSteps
+    {
+        private readonly SharedSceneLoader _loader;
+        public SceneLoaderSteps(SharedSceneLoader loader) => _loader = loader;
+
+        [Given("the scene is loaded")]
+        public void SceneIsLoaded() => EndToEndFeatureHooks.Calls.Add("saw-load-count:" + _loader.LoadCount);
     }
 
     public class GherkinSuiteAttributeTests
@@ -307,6 +341,75 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
                 while (enumerator.MoveNext()) { }
 
                 Assert.AreEqual(Color.Red, ColorParameterTypeSteps.Captured);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFeatureSuite_RecordsOnlyRealScenarioTests_NotTheOutlinePlaceholder_IntoScenarioTestNames()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: F\n  Scenario: Fine\n    Given step one\n" +
+                "  Scenario Outline: Bad\n    Given step <missing>\n    Examples:\n      | v |\n      | 1 |\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var suite = suites.Single(s => s.Name == "F");
+                var run = PickleFeatureRun.FeatureSuitesByFullName[suite.FullName];
+
+                Assert.AreEqual(2, suite.Tests.Count, "sanity: both the real scenario and the placeholder were built");
+                Assert.AreEqual(1, run.ScenarioTestNames.Count, "only the real scenario test counts as scheduled");
+                CollectionAssert.Contains(run.ScenarioTestNames, suite.Tests.Single(t => t.Name == "Fine").FullName);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFeatureSuite_SetsFeatureTags_FromTheFeaturesOwnTags_NotAnyScenariosTags()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "@slow\nFeature: F\n  @smoke\n  Scenario: One\n    Given step one\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var suite = suites.Single(s => s.Name == "F");
+                var run = PickleFeatureRun.FeatureSuitesByFullName[suite.FullName];
+
+                Assert.AreEqual(new[] { "slow" }, run.FeatureTags);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFeatureSuite_RunsBeforeFeatureOnce_SharesOneFeatureContainerInstance_AndRunsAfterFeatureOnce_AcrossThreeScenarios()
+        {
+            EndToEndFeatureHooks.Calls.Clear();
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: Shared scene\n" +
+                "  Scenario: One\n    Given the scene is loaded\n" +
+                "  Scenario: Two\n    Given the scene is loaded\n" +
+                "  Scenario: Three\n    Given the scene is loaded\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var suite = suites.Single(s => s.Name == "Shared scene");
+                var run = PickleFeatureRun.FeatureSuitesByFullName[suite.FullName];
+                run.SetScheduledCount(suite.Tests.Count); // simulates what PrettyReportCallbacks.RunStarted does on a real run
+
+                foreach (var test in suite.Tests.Cast<TestMethod>())
+                {
+                    var enumerator = (IEnumerator)test.Method.MethodInfo.Invoke(null, test.parms.OriginalArguments);
+                    while (enumerator.MoveNext()) { }
+                }
+
+                Assert.AreEqual(new[]
+                {
+                    "before-feature",
+                    "saw-load-count:1",
+                    "saw-load-count:1",
+                    "saw-load-count:1",
+                    "after-feature",
+                }, EndToEndFeatureHooks.Calls);
             }
             finally { DeleteTempFeature(featurePath); }
         }

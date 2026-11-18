@@ -31,17 +31,18 @@ namespace HamerSoft.Pickle.Editor.Reporting
             api.RegisterCallbacks(new Callbacks());
         }
 
-        private class Callbacks : ICallbacks
+        internal class Callbacks : ICallbacks
         {
-            public void RunStarted(ITestAdaptor testsToRun)
-            {
-            }
+            public void RunStarted(ITestAdaptor testsToRun) => ComputeScheduledFeatureCounts(testsToRun);
 
             public void RunFinished(ITestResultAdaptor result)
             {
                 // A scenario abandoned by the run's last test (e.g. a timeout) is finished off and recorded now,
                 // into this run's report, instead of lingering until some later run.
                 ScenarioRunner.RunPendingCleanup();
+                // A feature whose BeforeFeature ran but whose remaining scenarios never got the chance to finish
+                // normally (filtered out, or the run was stopped) still needs its AfterFeature.
+                ScenarioRunner.RunPendingAfterFeatures();
                 PrettyReportWriter.WriteToFile(ReportAccumulator.Drain(), ReportPath);
             }
 
@@ -53,7 +54,42 @@ namespace HamerSoft.Pickle.Editor.Reporting
             {
                 // Finish off this test's scenario straight away if it was abandoned (e.g. a timeout).
                 ScenarioRunner.RunPendingCleanupFor(result?.Test?.FullName);
+
+                // A feature's suite node finishing (bracketing exactly its actually-selected children, filter-correct
+                // by construction - verified empirically, see the spec's Addendum) is the earliest point we can know
+                // "every scenario of this feature that was ever going to run has now finished" - catch any feature
+                // still pending (because a filter made the normal path's ScheduledCount wrong) right here, instead of
+                // only at the very end of the whole run.
+                if (result?.Test?.IsSuite == true && PickleFeatureRun.FeatureSuitesByFullName.ContainsKey(result.Test.FullName))
+                    ScenarioRunner.RunPendingAfterFeatures();
             }
+        }
+
+        /// <summary>
+        /// Walks the test tree Unity hands <see cref="ICallbacks.RunStarted"/> and sets each scheduled
+        /// <see cref="PickleFeatureRun"/>'s <see cref="PickleFeatureRun.ScheduledCount"/> to the number of its own
+        /// scenario tests present in it. <c>testsToRun</c> here is actually Unity's <i>full, unfiltered</i> loaded
+        /// test tree (per <see cref="ICallbacks.RunStarted"/>'s own doc, confirmed against
+        /// <c>EditModeRunner.cs</c>) - not the filtered subset this was originally written assuming - so
+        /// <see cref="PickleFeatureRun.ScheduledCount"/> is only correct for a genuinely unfiltered run. It remains
+        /// the preferred path there (the only one able to let a multi-frame <c>AfterFeature</c> hook wait across
+        /// real frames); under any real filter it stays wrong (too high), and <see cref="Callbacks.TestFinished"/>'s
+        /// suite-level check catches the resulting still-pending <c>AfterFeature</c> instead, promptly and
+        /// filter-correctly. See the spec's "Addendum (post-implementation correction)" for the full story.
+        /// </summary>
+        private static void ComputeScheduledFeatureCounts(ITestAdaptor node)
+        {
+            if (PickleFeatureRun.FeatureSuitesByFullName.TryGetValue(node.FullName, out var run))
+            {
+                var scheduled = 0;
+                foreach (var child in node.Children)
+                    if (run.ScenarioTestNames.Contains(child.FullName))
+                        scheduled++;
+                run.SetScheduledCount(scheduled);
+            }
+
+            foreach (var child in node.Children)
+                ComputeScheduledFeatureCounts(child);
         }
     }
 }
