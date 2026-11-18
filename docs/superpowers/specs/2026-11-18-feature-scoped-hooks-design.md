@@ -229,6 +229,78 @@ ever set for that `PickleFeatureRun` (it defaults to `0`/unset). Fallback: an un
 means "treat every scenario as both first and last" - `BeforeFeature` and `AfterFeature` both fire
 around that single call. This keeps today's direct-`ScenarioRunner.Run` unit tests working unchanged.
 
+### Addendum (post-implementation correction): `RunStarted` is NOT filtered
+
+**This correction supersedes the "Computing the scheduled count" paragraph above where the two
+disagree; the rest of this section stands.** Implementing and whole-branch-reviewing the above
+surfaced a false premise: `ICallbacks.RunStarted(ITestAdaptor testsToRun)`'s own XML doc says
+`testsToRun` is "the full loaded test tree," confirmed by reading
+`UnityEditor.TestTools.TestRunner.TestRunner.EditModeRunner.cs` directly - it invokes the event with
+`m_Runner.LoadedTest` (the whole assembly's tree) *before* the run's actual filter is ever applied a
+few lines later. `RunStarted` therefore cannot compute a filter-correct `ScheduledCount`: under any
+real filter (an NUnit category/tag filter, "Run Selected" on one scenario in the Test Runner window,
+re-running only failed tests), `ScheduledCount` is always the feature's unfiltered total, `finished`
+never reaches it, and `AfterFeature` always falls through to the run-end backstop - late (after every
+other feature in the run has already finished, not promptly after its own feature), and only ever
+bounded/synchronous (no real multi-frame wait possible there), for the single most common filtered
+workflow a developer actually uses.
+
+**One existing piece turns out to already be correct and needs no change: `BeforeFeature`'s own
+timing.** `MarkScenarioStarted`'s `_started == 1` condition only becomes true on the first *real*
+`ScenarioRunner.Run` call for a feature in this execution - and `Run` is only ever invoked for
+scenarios NUnit actually decided to run. That is already filter-correct by construction, with no
+counting involved; nothing about `BeforeFeature`'s firing needs to change.
+
+**The fix: a second, earlier, per-feature trigger for the already-built backstop, using a different,
+genuinely-filtered signal.** `ICallbacks.TestStarted(ITestAdaptor test)`/`TestFinished(ITestResultAdaptor
+result)` - unlike `RunStarted` - fire reactively as Unity's runner actually visits nodes, and (verified
+empirically against a real Editor run, in all three cases: no filter, filtered to one of several
+children, and filtered to exclude the whole suite) they fire for *suite*-level nodes too, not just leaf
+tests: a suite's own `TestStarted`/`TestFinished` brackets exactly its *actually selected* children,
+firing exactly once per run, only when at least one child was selected. This holds regardless of
+whether the suite was built by normal reflection-based discovery or, as `GherkinSuiteAttribute.CreateSuite`
+does, by hand - the mechanism doesn't care how a node got into the executed tree, only that it's a real
+node in it.
+
+`PrettyReportCallbacks.Callbacks.TestFinished` therefore gains one more check, alongside its existing
+`RunPendingCleanupFor` call: if `result.Test.IsSuite` and `result.Test.FullName` is a key in
+`PickleFeatureRun.FeatureSuitesByFullName`, call `ScenarioRunner.RunPendingAfterFeatures()` - the exact
+same method the run-end backstop already calls from `RunFinished`, unchanged. No other file needs to
+change:
+- In the common, unfiltered case, the normal in-`Run()` path (ADR'd above) already fires `AfterFeature`
+  and unregisters the feature from the pending set *before* the scenario's own `TestFinished` can even
+  fire, let alone the enclosing suite's - so this new call is a harmless, already-proven no-op there
+  (nothing pending, nothing happens), confirmed by the unregister-before-pump ordering `RunAfterFeatureAndRecord`'s hardening already has.
+- In a filtered run, the feature is already correctly sitting in `PendingAfterFeature` (via
+  `BeforeFeature`'s already-correct, filter-blind-free registration above) when the suite's real last
+  selected child finishes; this new trigger catches it immediately, instead of waiting for the entire
+  run to end.
+
+This is not a replacement for the `ScheduledCount`/normal-path mechanism, which stays exactly as
+designed above and remains the *preferred* path - it is the only one that can let a genuine multi-frame
+`IEnumerator` `AfterFeature` hook (e.g. an async scene unload) wait across real frames, because it runs
+inside the scenario's own pumped coroutine. The new suite-level trigger is a second, earlier-firing,
+bounded/synchronous backstop for exactly the case the first one's filter-blindness misses - the same
+bounded/cut-short tradeoff already accepted for the abandoned-scenario case, not a new one.
+
+**This also means the run-end backstop (`RunAfterFeatureAndRecord`, already merged) now fires far more
+often than originally assumed** - every filtered run, promptly, rather than as a rare whole-run-stopped
+edge case - so two issues that were tolerable as rare-edge-case gaps become load-bearing and must be
+fixed as part of this same correction:
+- **No fake report entries when nothing happened.** `RunAfterFeatureAndRecord` must record a result only
+  when there is a genuine failure to report or the pump was cut short - never an empty "ran fine, nothing
+  to say" entry for a feature with no matching `[AfterFeature]` hook at all. (Whether to also skip
+  *registering* a feature as pending in the first place when no hook could ever match its tags is left to
+  the builder; recording nothing when nothing happened is the part that must hold.)
+- **The backstop's container must carry the same baseline registrations the normal path's does.**
+  `RunAfterFeatureAndRecord` currently builds its `ScenarioContainer` with only `feature.FeatureContainer`
+  as parent - missing `StepRegistry`, `IStepClock`, and `IStepContext`, which `RunPickleScenario`/`Run`
+  always register on the normal path. An `[AfterFeature]` hook class injecting `IStepClock` (e.g. to
+  measure how long cleanup took) or `IStepContext` works on the normal path and fails to resolve on this
+  one - and because this path is now common, not rare, that failure would be common too. Build the
+  backstop's container with the same baseline registrations `RunPickleScenario` uses, ideally through one
+  shared helper both call, so the two containers can never drift apart again.
+
 ### Failure recording
 
 `BeforeFeature` failure: recorded into the triggering scenario's own step results with a new

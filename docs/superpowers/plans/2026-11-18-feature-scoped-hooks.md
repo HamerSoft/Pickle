@@ -24,7 +24,7 @@
 
 ## Review Focus
 
-- **A feature with ten scenarios filtered down to two by an NUnit category** must still get exactly one `BeforeFeature` and one `AfterFeature` - never zero (naively comparing against the unfiltered total), never twice. Owned by Task 5 (`RunStarted` computing `ScheduledCount` from the already-filtered tree) and Task 6 (end-to-end proof).
+- **A feature with ten scenarios filtered down to two by an NUnit category** must still get exactly one `BeforeFeature` and one `AfterFeature` - never zero, never twice, and promptly (not deferred to the end of the whole run). Owned by Task 8 - see its postscript note below; Tasks 5/6 implemented a `RunStarted`-based mechanism that turned out, during the final whole-branch review, to rest on a false premise (`RunStarted` receives Unity's *unfiltered* tree, confirmed against the Test Framework source), so Task 8 corrects it.
 - **A feature file with a malformed Scenario Outline alongside otherwise-valid scenarios** must not silently suppress `AfterFeature` for the valid ones - the placeholder test must never be counted toward `ScheduledCount`. Owned by Task 3.
 - **`BeforeFeature` throwing** must fail only the triggering scenario, not every scenario in the feature, and a later scenario asking for a type `BeforeFeature` never got to register must still resolve it via ordinary per-scenario construction instead of throwing or silently sharing state with an unrelated scenario. Owned by Task 4.
 - **A scenario abandoned (never disposed) while it happens to be the feature's last scheduled one** must still get `AfterFeature`, promptly - at the start of the next `Run` call (if any) or at run end, mirroring the existing scenario-level guarantee, not deferred past when a shared resource should have been released. Owned by Task 5.
@@ -1207,4 +1207,270 @@ Amend the `HookRegistry` bullet to add that it also scans for `[BeforeFeature]`/
 ```bash
 git add docs/adr/0017-feature-scoped-hooks.md docs/adr/README.md docs/ARCHITECTURE.md
 git commit -m "docs: record the feature-scoped-hooks ADR and update the architecture note"
+```
+
+---
+
+### Task 8: Fix `AfterFeature` under filtered runs; harden the backstop's container and reporting
+
+**Postscript, added after Tasks 1-7 were implemented, reviewed, and merged.** The final whole-branch
+review found that `PrettyReportCallbacks.RunStarted`'s premise - that `testsToRun` is the already-filtered
+tree - is false (`ICallbacks.RunStarted`'s own XML doc says "the full loaded test tree"; confirmed against
+`UnityEditor.TestTools.TestRunner.TestRunner.EditModeRunner.cs`, which invokes it with `m_Runner.LoadedTest`
+*before* the run's filter is applied). Under any real filter (a category/tag filter, "Run Selected" on one
+scenario, re-running only failed tests), `ScheduledCount` is always the feature's unfiltered total,
+`AfterFeature` never fires on the normal/`Cleanup()` path, and always falls through to the run-end
+backstop - late, and only ever bounded/synchronous. Two further issues follow directly from the backstop
+now being a *common* path instead of a rare one: it records a report entry even when nothing went wrong
+(misleading noise for the common case), and its container lacks the baseline registrations
+(`StepRegistry`, `IStepClock`) the normal path always provides, so an `[AfterFeature]` hook using either
+would work on the normal path and fail on this one.
+
+This was empirically verified (see `docs/superpowers/specs/2026-11-18-feature-scoped-hooks-design.md`'s
+"Addendum" section, added after this task was scoped) against a real Editor run, in all three cases - no
+filter, filtered to one of several scenarios, filtered to exclude the whole feature - that
+`ICallbacks.TestStarted`/`TestFinished` fire for *suite*-level nodes too (not just leaf tests), bracketing
+exactly a suite's actually-selected children, exactly once, only when at least one child was selected.
+That is filter-correct by construction, with no counting needed, and is the fix this task applies.
+`BeforeFeature`'s own timing needs no change - `MarkScenarioStarted`'s `_started == 1` condition already
+only becomes true on a feature's first real `Run()` call, which is inherently already filter-correct.
+
+**Files:**
+- Modify: `Editor/Reporting/PrettyReportCallbacks.cs`
+- Modify: `Editor/Execution/ScenarioRunner.cs` (`RunAfterFeatureAndRecord` only)
+- Modify: `Editor/Execution/GherkinSuiteAttribute.cs` (`PickleFeatureRun` only - new helper; `RunPickleScenario` calls it instead of building its container inline)
+- Test: `Tests/Editor/Reporting/PrettyReportCallbacksTests.cs`
+- Test: `Tests/Editor/Execution/ScenarioRunnerTests.cs`
+
+**Interfaces:**
+- Consumes: `ScenarioRunner.RunPendingAfterFeatures()` (existing, from Task 5 - unchanged signature, called from one more place).
+- Produces: `PickleFeatureRun.BuildScenarioContainer()` - `internal ScenarioContainer BuildScenarioContainer()`, returning a `ScenarioContainer` parented on `this.FeatureContainer` and pre-registered with `this.Registry` and a fresh `UnityStepClock` - the exact baseline `RunPickleScenario` already builds by hand today.
+
+- [ ] **Step 1: Write the failing tests**
+
+In `Tests/Editor/Reporting/PrettyReportCallbacksTests.cs`, add:
+
+```csharp
+[Test]
+public void TestFinished_ForASuiteNode_ForcesAStillPendingAfterFeature()
+{
+    var feature = new PickleFeatureRun("F", GetType().Assembly);
+    feature.SetScheduledCount(2); // wrong on purpose - simulates what RunStarted's unfiltered count would set
+    var hooks = new HookRegistry();
+    hooks.AddAfterFeature(typeof(ExplicitFeatureHooks).GetMethod(nameof(ExplicitFeatureHooks.RecordingAfterFeature)));
+    PickleFeatureRun.FeatureSuitesByFullName["Suite.F"] = feature;
+    ExplicitFeatureHooks.Calls.Clear();
+
+    // Only one of the feature's two "scheduled" scenarios actually runs (simulating a filtered run) -
+    // the normal in-Run() path's MarkScenarioFinished() check never becomes true.
+    var e = ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), "F",
+        new StepRegistry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature);
+    while (e.MoveNext()) { }
+    ReportAccumulator.Drain();
+    Assert.IsEmpty(ExplicitFeatureHooks.Calls, "sanity: AfterFeature has not run yet via the normal path");
+
+    var suiteNode = new FakeTestAdaptor { FullName = "Suite.F", IsSuite = true };
+    new PrettyReportCallbacks.Callbacks().TestFinished(new FakeTestResultAdaptor { Test = suiteNode });
+
+    Assert.AreEqual(new[] { "after-feature" }, ExplicitFeatureHooks.Calls);
+}
+
+[Test]
+public void TestFinished_ForALeafNode_OrAnUnknownSuite_DoesNotForceAnything()
+{
+    var leaf = new FakeTestAdaptor { FullName = "Suite.F.One", IsSuite = false };
+    var unknownSuite = new FakeTestAdaptor { FullName = "Suite.NotAFeature", IsSuite = true };
+
+    Assert.DoesNotThrow(() => new PrettyReportCallbacks.Callbacks().TestFinished(new FakeTestResultAdaptor { Test = leaf }));
+    Assert.DoesNotThrow(() => new PrettyReportCallbacks.Callbacks().TestFinished(new FakeTestResultAdaptor { Test = unknownSuite }));
+}
+```
+
+This needs a minimal `FakeTestResultAdaptor : ITestResultAdaptor` alongside the existing `FakeTestAdaptor`
+in that file - only `Test` needs a real value; every other member can throw `NotImplementedException` the
+same way `FakeTestAdaptor`'s unused members already do. Read `ITestResultAdaptor`'s real member list in
+this project's vendored `UnityEditor.TestTools.TestRunner.Api` before writing it (same caution the Task 5
+brief already gave for `ITestAdaptor` - this Unity version's real interface is the source of truth, not a
+guess).
+
+In `Tests/Editor/Execution/ScenarioRunnerTests.cs`, add:
+
+```csharp
+[Test]
+public void RunAfterFeatureAndRecord_WhenNothingFailed_RecordsNothing()
+{
+    var feature = new PickleFeatureRun("F", GetType().Assembly);
+    var hooks = new HookRegistry();
+    hooks.AddAfterFeature(typeof(ExplicitFeatureHooks).GetMethod(nameof(ExplicitFeatureHooks.RecordingAfterFeature)));
+    ExplicitFeatureHooks.Calls.Clear();
+
+    // Register it pending the same way BeforeFeature already does, then force it via the public entry point.
+    RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), "F",
+        Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+    ReportAccumulator.Drain();
+
+    ScenarioRunner.RunPendingAfterFeatures(); // nothing pending - the scenario above already completed and self-fired
+
+    // Re-register it pending by hand via a second feature instance that never gets its own AfterFeature through Run,
+    // to isolate RunAfterFeatureAndRecord's own recording behavior from Run's.
+    var pendingOnly = new PickleFeatureRun("F2", GetType().Assembly);
+    pendingOnly.SetScheduledCount(2);
+    var hooks2 = new HookRegistry();
+    hooks2.AddAfterFeature(typeof(ExplicitFeatureHooks).GetMethod(nameof(ExplicitFeatureHooks.RecordingAfterFeature)));
+    RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("two", Array.Empty<PickleStep>()), "F2",
+        Registry(), new ScenarioContainer(pendingOnly.FeatureContainer), hooks2, pendingOnly));
+    ReportAccumulator.Drain();
+
+    ScenarioRunner.RunPendingAfterFeatures();
+
+    Assert.AreEqual(new[] { "after-feature", "after-feature" }, ExplicitFeatureHooks.Calls);
+    CollectionAssert.IsEmpty(ReportAccumulator.Drain(), "a successful forced AfterFeature with no failures must not add a fake report entry");
+}
+
+[Test]
+public void RunAfterFeatureAndRecord_WhenAHookFails_StillRecordsIt()
+{
+    var feature = new PickleFeatureRun("F", GetType().Assembly);
+    feature.SetScheduledCount(2);
+    var hooks = new HookRegistry();
+    hooks.AddAfterFeature(typeof(ExplicitFeatureHooks).GetMethod(nameof(ExplicitFeatureHooks.ThrowingAfter))); // reuses the existing "after boom" fixture, registered as an AfterFeature hook here
+
+    RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), "F",
+        Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+    ReportAccumulator.Drain();
+
+    ScenarioRunner.RunPendingAfterFeatures();
+
+    var recorded = ReportAccumulator.Drain().Single();
+    StringAssert.StartsWith("[AfterFeature] ExplicitHooks.ThrowingAfter", recorded.Steps[0].StepText);
+}
+
+[Test]
+public void RunAfterFeatureAndRecord_BuildsAContainer_WithTheSameBaselineRegistrationsTheNormalPathHas()
+{
+    var feature = new PickleFeatureRun("F", GetType().Assembly);
+    feature.SetScheduledCount(2);
+    var hooks = new HookRegistry();
+    hooks.AddAfterFeature(typeof(StepClockInjectingAfterFeatureHook).GetMethod(nameof(StepClockInjectingAfterFeatureHook.After)));
+    StepClockInjectingAfterFeatureHook.Calls.Clear();
+
+    RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), "F",
+        Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+    ReportAccumulator.Drain();
+
+    ScenarioRunner.RunPendingAfterFeatures();
+
+    Assert.AreEqual(new[] { "resolved" }, StepClockInjectingAfterFeatureHook.Calls, "IStepClock must resolve on the backstop path, not just the normal one");
+    CollectionAssert.IsEmpty(ReportAccumulator.Drain());
+}
+```
+
+Add the fixture next to `ExplicitFeatureHooks`:
+
+```csharp
+class StepClockInjectingAfterFeatureHook
+{
+    public static List<string> Calls = new();
+    private readonly IStepClock _clock;
+    public StepClockInjectingAfterFeatureHook(IStepClock clock) => _clock = clock;
+    public void After() => Calls.Add(_clock != null ? "resolved" : "null");
+}
+```
+
+(`IStepClock` is already `using HamerSoft.Pickle.Editor.Execution.BuiltInSteps;` - add that using if this test file doesn't already have it.)
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `unity test /home/plcbo/Projects/Unity/Pickle --editor-version 2022.3.16f1 --mode EditMode --filter "TestFinished_ForASuiteNode_|TestFinished_ForALeafNode_|RunAfterFeatureAndRecord_"`
+Expected: FAIL - `TestFinished_ForASuiteNode_ForcesAStillPendingAfterFeature` fails because `TestFinished` doesn't check suite nodes yet; `RunAfterFeatureAndRecord_WhenNothingFailed_RecordsNothing` fails because a report entry is always recorded today; `RunAfterFeatureAndRecord_BuildsAContainer_...` fails because `IStepClock` doesn't resolve (no public constructor path - `StepClockInjectingAfterFeatureHook`'s constructor needs `IStepClock`, which isn't registered, so `ScenarioContainer.Resolve` tries to construct one fresh and fails since `IStepClock` is an interface).
+
+- [ ] **Step 3: Implement**
+
+In `GherkinSuiteAttribute.cs`'s `PickleFeatureRun` class, add:
+
+```csharp
+internal ScenarioContainer BuildScenarioContainer()
+{
+    var container = new ScenarioContainer(FeatureContainer);
+    container.Register(Registry);
+    container.Register<IStepClock>(new UnityStepClock());
+    return container;
+}
+```
+
+Change `PickleScenarioTestMethods.RunPickleScenario` to use it:
+
+```csharp
+public static IEnumerator RunPickleScenario(PickleFeatureRun feature, PickleScenarioCase scenarioCase)
+{
+    var registry = feature.Registry;
+    var container = feature.BuildScenarioContainer();
+    return ScenarioRunner.Run(scenarioCase, feature.FeatureName, registry, container, feature.Hooks, feature);
+}
+```
+
+In `ScenarioRunner.cs`'s `RunAfterFeatureAndRecord`, replace `var container = new ScenarioContainer(feature.FeatureContainer);` with `var container = feature.BuildScenarioContainer();`, and change the final `finally` block so it only records when there's something to say:
+
+```csharp
+finally
+{
+    if (!finished)
+        stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX, false, AfterHooksCutShortText));
+
+    if (stepResults.Count > 0)
+    {
+        ReportAccumulator.Record(new PickleScenarioResult
+        {
+            FeatureName = feature.FeatureName,
+            ScenarioTestName = "[AfterFeature, forced at run end]",
+            Steps = stepResults
+        });
+    }
+}
+```
+
+In `PrettyReportCallbacks.cs`, change `Callbacks.TestFinished` to:
+
+```csharp
+public void TestFinished(ITestResultAdaptor result)
+{
+    // Finish off this test's scenario straight away if it was abandoned (e.g. a timeout).
+    ScenarioRunner.RunPendingCleanupFor(result?.Test?.FullName);
+
+    // A feature's suite node finishing (bracketing exactly its actually-selected children, filter-correct
+    // by construction - verified empirically, see the spec's Addendum) is the earliest point we can know
+    // "every scenario of this feature that was ever going to run has now finished" - catch any feature
+    // still pending (because a filter made the normal path's ScheduledCount wrong) right here, instead of
+    // only at the very end of the whole run.
+    if (result?.Test?.IsSuite == true && PickleFeatureRun.FeatureSuitesByFullName.ContainsKey(result.Test.FullName))
+        ScenarioRunner.RunPendingAfterFeatures();
+}
+```
+
+Also correct the now-stale XML doc on `ComputeScheduledFeatureCounts` (it currently claims `testsToRun` is "already filtered," which the spec's Addendum establishes is false) - update it to describe `ScheduledCount` as the preferred-path count that happens to be correct for an unfiltered run and is otherwise caught by the new `TestFinished` trigger, matching the spec's Addendum wording. Leave `RunStarted`/`ComputeScheduledFeatureCounts` themselves unchanged - they still correctly handle the common unfiltered case, which is why this task doesn't remove them.
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run the same filter as Step 2, then the full `PrettyReportCallbacksTests` and `ScenarioRunnerTests` fixtures with no filter to confirm no regression, on both runtimes:
+- Mono: `unity test /home/plcbo/Projects/Unity/Pickle --editor-version 2022.3.16f1 --mode EditMode`
+- CoreCLR: `unity test /home/plcbo/Projects/Unity/Pickle7Plus --editor-version 7000.0.0a12 --mode EditMode`
+
+Then, as a real-world sanity check beyond the unit tests (this is the exact scenario the final review flagged as unverified in practice): write a temporary `.feature` file with 2+ scenarios tagged so one is filterable (e.g. `@smoke` on one scenario only), add a `[BeforeFeature]`/`[AfterFeature]` pair that logs to a file, run `unity test /home/plcbo/Projects/Unity/Pickle --editor-version 2022.3.16f1 --mode EditMode --filter <the tagged scenario's category/name>` so only one of the feature's scenarios actually runs, and confirm from the log that `AfterFeature` fired exactly once, promptly (not needing `RunFinished` to have been reached via some separate unrelated feature already proven to finish first). Delete the temporary feature file and hook class afterward - this is a manual verification step, not a permanent test.
+
+Expected: PASS, plus the manual check confirms `AfterFeature` firing under a real filtered run.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add Editor/Reporting/PrettyReportCallbacks.cs Editor/Execution/ScenarioRunner.cs Editor/Execution/GherkinSuiteAttribute.cs Tests/Editor/Reporting/PrettyReportCallbacksTests.cs Tests/Editor/Execution/ScenarioRunnerTests.cs
+git commit -m "fix: fire AfterFeature correctly under filtered runs; harden the backstop's container and reporting"
+```
+
+- [ ] **Step 6: Update the spec, ADR, and architecture doc**
+
+The spec's Addendum (already written, see `docs/superpowers/specs/2026-11-18-feature-scoped-hooks-design.md`) documents this correction. Update `docs/adr/0017-feature-scoped-hooks.md`'s Decision/Consequences to describe the corrected mechanism (suite-level `TestFinished` as the filter-correct trigger, `BuildScenarioContainer` as the shared baseline, no-op-when-nothing-happened reporting) instead of the superseded `RunStarted`-counts-the-filtered-tree description, and amend `docs/ARCHITECTURE.md`'s `PrettyReportCallbacks`/Reporting paragraph the same way. Commit alongside Step 5 or as its own small docs commit.
+
+```bash
+git add docs/adr/0017-feature-scoped-hooks.md docs/ARCHITECTURE.md
+git commit -m "docs: correct the feature-scoped-hooks ADR and architecture note for the filtering fix"
 ```
