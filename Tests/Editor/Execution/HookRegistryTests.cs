@@ -60,6 +60,24 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         [BeforeStep("@needs-data")] public void NeedsDataOnly() => Calls.Add("needs-data");
     }
 
+    [PickleIgnore]
+    class FakeFeatureHooks
+    {
+        public static List<string> Calls = new();
+        [BeforeFeature] public void Before() => Calls.Add("before-feature");
+        [AfterFeature] public void After() => Calls.Add("after-feature");
+    }
+
+    [PickleIgnore]
+    class TaggedFeatureHooks
+    {
+        public static List<string> Calls = new();
+        [BeforeFeature] public void Untagged() => Calls.Add("untagged");
+        [BeforeFeature("ui")] public void UiOnly() => Calls.Add("ui");
+        [BeforeFeature("ui", "smoke")] public void UiOrSmoke() => Calls.Add("ui-or-smoke");
+        [BeforeFeature("@needs-data")] public void NeedsDataOnly() => Calls.Add("needs-data");
+    }
+
     [TestFixture]
     public class HookRegistryTests
     {
@@ -363,6 +381,106 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             var hit = registry.RunBeforeStep(new ScenarioContainer(), new[] { "ui" });
             while (hit.MoveNext()) { }
             Assert.AreEqual(new[] { "before-step" }, FakeStepHooks.Calls);
+        }
+
+        // ---- BeforeFeature/AfterFeature ----
+
+        [Test]
+        public void RunBeforeFeature_InvokesEveryBeforeFeatureMethod()
+        {
+            FakeFeatureHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(FakeFeatureHooks));
+
+            var e = registry.RunBeforeFeature(new ScenarioContainer());
+            while (e.MoveNext()) { }
+
+            Assert.AreEqual(new[] { "before-feature" }, FakeFeatureHooks.Calls);
+        }
+
+        [Test]
+        public void RunAfterFeature_RunsEveryAfterFeatureMethod_EvenWhenAnEarlierOneThrows()
+        {
+            FakeFeatureHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.AddAfterFeature(typeof(ExplicitHooks).GetMethod(nameof(ExplicitHooks.ThrowingAfter)));
+            registry.AddAfterFeature(typeof(FakeFeatureHooks).GetMethod(nameof(FakeFeatureHooks.After)));
+
+            var e = registry.RunAfterFeature(new ScenarioContainer());
+            Assert.Throws<System.InvalidOperationException>(() => { while (e.MoveNext()) { } });
+
+            Assert.AreEqual(new[] { "after-feature" }, FakeFeatureHooks.Calls, "a failing after-feature hook must not stop the next one");
+        }
+
+        [Test]
+        public void RunBeforeFeature_RethrowsAHooksOwnException_NotAReflectionWrapper()
+        {
+            var registry = new HookRegistry();
+            registry.AddBeforeFeature(typeof(ExplicitHooks).GetMethod(nameof(ExplicitHooks.ThrowingBefore)));
+
+            var thrown = Assert.Throws<System.InvalidOperationException>(() =>
+            {
+                var e = registry.RunBeforeFeature(new ScenarioContainer());
+                while (e.MoveNext()) { }
+            });
+            Assert.AreEqual("before boom", thrown.Message);
+        }
+
+        [Test]
+        public void RunBeforeFeature_WithFeatureTags_RunsUntaggedHooks_AndHooksWhoseTagsIntersect()
+        {
+            TaggedFeatureHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(TaggedFeatureHooks));
+
+            var e = registry.RunBeforeFeature(new ScenarioContainer(), new[] { "ui" });
+            while (e.MoveNext()) { }
+
+            CollectionAssert.AreEquivalent(new[] { "untagged", "ui", "ui-or-smoke" }, TaggedFeatureHooks.Calls);
+        }
+
+        [Test]
+        public void RunBeforeFeature_WithNoMatchingFeatureTags_OnlyRunsTheUntaggedHooks()
+        {
+            TaggedFeatureHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(TaggedFeatureHooks));
+
+            var e = registry.RunBeforeFeature(new ScenarioContainer(), new[] { "other" });
+            while (e.MoveNext()) { }
+
+            Assert.AreEqual(new[] { "untagged" }, TaggedFeatureHooks.Calls);
+        }
+
+        [Test]
+        public void BeforeFeatureAttribute_StripsALeadingAtFromItsTags()
+        {
+            var method = typeof(TaggedFeatureHooks).GetMethod(nameof(TaggedFeatureHooks.NeedsDataOnly));
+            var attribute = method.GetCustomAttribute<BeforeFeatureAttribute>();
+            Assert.AreEqual(new[] { "needs-data" }, attribute.Tags);
+        }
+
+        [Test]
+        public void AfterFeatureAttribute_StripsALeadingAtFromItsTags()
+        {
+            var attribute = new AfterFeatureAttribute("@needs-data");
+            Assert.AreEqual(new[] { "needs-data" }, attribute.Tags);
+        }
+
+        [Test]
+        public void AddBeforeFeature_WithExplicitTags_OnlyRunsWhenAFeatureTagMatches()
+        {
+            FakeFeatureHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.AddBeforeFeature(typeof(FakeFeatureHooks).GetMethod(nameof(FakeFeatureHooks.Before)), new[] { "slow" });
+
+            var miss = registry.RunBeforeFeature(new ScenarioContainer(), new[] { "other" });
+            while (miss.MoveNext()) { }
+            Assert.IsEmpty(FakeFeatureHooks.Calls);
+
+            var hit = registry.RunBeforeFeature(new ScenarioContainer(), new[] { "slow" });
+            while (hit.MoveNext()) { }
+            Assert.AreEqual(new[] { "before-feature" }, FakeFeatureHooks.Calls);
         }
     }
 }

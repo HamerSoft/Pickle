@@ -62,6 +62,32 @@ namespace HamerSoft.Pickle.Editor.Execution
         public AfterStepAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
     }
 
+    /// <summary>
+    /// Marks a method to run before each feature. May return <c>void</c> or <see cref="IEnumerator"/>. With no
+    /// tags, always runs; with tags, runs only when the feature carries at least one of them.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    public class BeforeFeatureAttribute : Attribute
+    {
+        public IReadOnlyList<string> Tags { get; }
+
+        /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the feature carries at least one of them.</summary>
+        public BeforeFeatureAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
+    }
+
+    /// <summary>
+    /// Marks a method to run after each feature. May return <c>void</c> or <see cref="IEnumerator"/>. With no
+    /// tags, always runs; with tags, runs only when the feature carries at least one of them.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    public class AfterFeatureAttribute : Attribute
+    {
+        public IReadOnlyList<string> Tags { get; }
+
+        /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the feature carries at least one of them.</summary>
+        public AfterFeatureAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
+    }
+
     /// <summary>A hook method that threw, together with the (unwrapped) exception it threw.</summary>
     public readonly struct HookFailure
     {
@@ -102,6 +128,8 @@ namespace HamerSoft.Pickle.Editor.Execution
         private readonly List<HookEntry> _afterHooks = new List<HookEntry>();
         private readonly List<HookEntry> _beforeSteps = new List<HookEntry>();
         private readonly List<HookEntry> _afterSteps = new List<HookEntry>();
+        private readonly List<HookEntry> _beforeFeatures = new List<HookEntry>();
+        private readonly List<HookEntry> _afterFeatures = new List<HookEntry>();
         private readonly HashSet<Assembly> _scannedAssemblies = new HashSet<Assembly>();
 
         /// <summary>
@@ -155,6 +183,18 @@ namespace HamerSoft.Pickle.Editor.Execution
             {
                 _afterSteps.Add(new HookEntry(method, afterStep.Tags));
             }
+
+            var beforeFeature = method.GetCustomAttribute<BeforeFeatureAttribute>(inherit: false);
+            if (beforeFeature != null)
+            {
+                _beforeFeatures.Add(new HookEntry(method, beforeFeature.Tags));
+            }
+
+            var afterFeature = method.GetCustomAttribute<AfterFeatureAttribute>(inherit: false);
+            if (afterFeature != null)
+            {
+                _afterFeatures.Add(new HookEntry(method, afterFeature.Tags));
+            }
         }
 
         /// <summary>
@@ -184,6 +224,20 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// </summary>
         public void AddAfterStep(MethodInfo method, IReadOnlyList<string> tags = null) =>
             _afterSteps.Add(new HookEntry(method, NormalizeTags(tags)));
+
+        /// <summary>
+        /// Registers <paramref name="method"/> as a before-feature hook, without needing the attribute. With no
+        /// <paramref name="tags"/>, always runs; with tags, runs only when the feature carries at least one of them.
+        /// </summary>
+        public void AddBeforeFeature(MethodInfo method, IReadOnlyList<string> tags = null) =>
+            _beforeFeatures.Add(new HookEntry(method, NormalizeTags(tags)));
+
+        /// <summary>
+        /// Registers <paramref name="method"/> as an after-feature hook, without needing the attribute. With no
+        /// <paramref name="tags"/>, always runs; with tags, runs only when the feature carries at least one of them.
+        /// </summary>
+        public void AddAfterFeature(MethodInfo method, IReadOnlyList<string> tags = null) =>
+            _afterFeatures.Add(new HookEntry(method, NormalizeTags(tags)));
 
         /// <summary>
         /// Runs every before-scenario hook, in discovery order, pumping any coroutine hooks to completion. Stops at
@@ -243,6 +297,36 @@ namespace HamerSoft.Pickle.Editor.Execution
         internal IEnumerator RunAfterStep(ScenarioContainer container, IReadOnlyList<string> scenarioTags, List<HookFailure> failures)
         {
             return RunHooks(_afterSteps, container, stopAtFirstFailure: false, scenarioTags, failures);
+        }
+
+        /// <summary>
+        /// Runs every before-feature hook, in discovery order, pumping any coroutine hooks to completion. Stops at
+        /// the first hook that throws and rethrows that hook's own exception (not a reflection wrapper).
+        /// </summary>
+        public IEnumerator RunBeforeFeature(ScenarioContainer container, IReadOnlyList<string> featureTags = null)
+        {
+            return RunAndRethrow(_beforeFeatures, container, stopAtFirstFailure: true, featureTags ?? Array.Empty<string>());
+        }
+
+        /// <summary>
+        /// Runs every after-feature hook, in discovery order, pumping any coroutine hooks to completion. A failing
+        /// hook does not stop the remaining after-feature hooks; the first failure is rethrown once they have all run.
+        /// </summary>
+        public IEnumerator RunAfterFeature(ScenarioContainer container, IReadOnlyList<string> featureTags = null)
+        {
+            return RunAndRethrow(_afterFeatures, container, stopAtFirstFailure: false, featureTags ?? Array.Empty<string>());
+        }
+
+        /// <summary>Like <see cref="RunBeforeFeature(ScenarioContainer, IReadOnlyList{string})"/>, but reports a failure into <paramref name="failures"/> instead of throwing.</summary>
+        internal IEnumerator RunBeforeFeature(ScenarioContainer container, IReadOnlyList<string> featureTags, List<HookFailure> failures)
+        {
+            return RunHooks(_beforeFeatures, container, stopAtFirstFailure: true, featureTags, failures);
+        }
+
+        /// <summary>Like <see cref="RunAfterFeature(ScenarioContainer, IReadOnlyList{string})"/>, but reports failures into <paramref name="failures"/> instead of throwing.</summary>
+        internal IEnumerator RunAfterFeature(ScenarioContainer container, IReadOnlyList<string> featureTags, List<HookFailure> failures)
+        {
+            return RunHooks(_afterFeatures, container, stopAtFirstFailure: false, featureTags, failures);
         }
 
         private static IEnumerator RunAndRethrow(List<HookEntry> hooks, ScenarioContainer container, bool stopAtFirstFailure,
