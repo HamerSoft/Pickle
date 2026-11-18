@@ -25,12 +25,16 @@ namespace HamerSoft.Pickle.Editor.Discovery
     public class ScenarioContainer
     {
         private readonly Dictionary<Type, object> _instances = new();
+        private readonly FeatureContainer _parent;
 
-        public ScenarioContainer()
+        public ScenarioContainer(FeatureContainer parent = null)
         {
             // A step class asking for the ScenarioContainer (e.g. the built-in Eventually step, which resolves its
             // inner step through it) must get this scenario's container, not a fresh, empty one built by Resolve.
             _instances[typeof(ScenarioContainer)] = this;
+            _parent = parent;
+            if (parent != null)
+                _instances[typeof(FeatureContainer)] = parent;
         }
 
         /// <summary>Seeds the container with an existing instance, returned for requests of type T.</summary>
@@ -49,6 +53,9 @@ namespace HamerSoft.Pickle.Editor.Discovery
         {
             if (_instances.TryGetValue(type, out var cached))
                 return cached;
+
+            if (_parent != null && _parent.TryResolve(type, out var fromFeature))
+                return fromFeature;
 
             if (chain.Contains(type))
             {
