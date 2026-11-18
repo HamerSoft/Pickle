@@ -39,19 +39,43 @@ fit how Pickle already does DI and hooks, not copied from Reqnroll's mechanism.
   unchanged. A transparent fallback was chosen over an explicit `FeatureContext`-style parameter that
   every step class would have to request and resolve from by hand.
 - "First" and "last" scenario of a feature are tracked against a `ScheduledCount` that
-  `PrettyReportCallbacks.RunStarted` computes from the already-filtered test tree, not the unfiltered
-  build-time total. `RunStarted` always sets the count and resets the started/finished counters, so a
-  tag- or category-filtered run still gets exactly one `BeforeFeature` and one `AfterFeature`. A
-  feature's scenarios are matched by test name, and placeholder tests (a parse failure or an outline
-  that could not be expanded) are never counted.
+  `PrettyReportCallbacks.RunStarted` computes from the test tree it is handed. **Correction (found in
+  whole-branch review, after this ADR's original acceptance):** that tree is Unity's full, unfiltered
+  loaded test tree, not the filtered subset `RunStarted` was originally assumed to receive -
+  `ICallbacks.RunStarted`'s own XML doc says so, confirmed against
+  `UnityEditor.TestTools.TestRunner.TestRunner.EditModeRunner.cs`. `ScheduledCount` is therefore only
+  correct for a genuinely unfiltered run; under any real filter it is always the feature's unfiltered
+  total, too high, and the `_finished >= ScheduledCount` check the normal path and abandoned-scenario
+  `Cleanup()` both rely on never becomes true. `BeforeFeature`'s own timing is unaffected - it fires on
+  a feature's first real `ScenarioRunner.Run` call regardless, which is already filter-correct by
+  construction. A feature's scenarios are matched by test name, and placeholder tests (a parse failure
+  or an outline that could not be expanded) are never counted.
+- A second, filter-correct trigger for `AfterFeature` comes from `ICallbacks.TestStarted`/`TestFinished`,
+  which (verified empirically against a real Editor run) fire for *suite*-level nodes too, bracketing
+  exactly a suite's actually-selected children, exactly once, only when at least one child was
+  selected - regardless of what filter was applied. `PrettyReportCallbacks.Callbacks.TestFinished` calls
+  `ScenarioRunner.RunPendingAfterFeatures()` whenever the finishing node is a known feature suite. In the
+  common unfiltered case this is a harmless no-op (the normal path already fired and unregistered the
+  feature before its own scenario's `TestFinished`, let alone the suite's); under a filter it is what
+  actually fires `AfterFeature`, promptly, instead of leaving it to the run-end backstop below.
 - `AfterFeature` is guaranteed by three paths, depending on how the feature's scenarios finish:
-  1. The normal end of `ScenarioRunner.Run`, when the last scheduled scenario finishes.
+  1. The normal end of `ScenarioRunner.Run`, when the last scheduled scenario finishes - the only path
+     that can let a genuine multi-frame `IEnumerator` `AfterFeature` hook wait across real frames, and
+     still the preferred path for an unfiltered run.
   2. The existing abandoned-scenario `Cleanup()` routine, when that last scenario is abandoned
      (e.g. a timeout).
-  3. A run-end backstop, `RunPendingAfterFeatures`, called from `PrettyReportCallbacks.RunFinished`,
-     for any feature whose `BeforeFeature` ran but whose remaining scenarios never finished (filtered
-     out, or the run was stopped). A feature is tracked in `PendingAfterFeature` from its
-     `BeforeFeature` until its `AfterFeature` runs.
+  3. `RunPendingAfterFeatures`, a bounded/synchronous backstop called from two places: the suite-level
+     `TestFinished` trigger above (the common case under any filter, firing promptly after the
+     feature's own last selected scenario) and `PrettyReportCallbacks.RunFinished` (the final catch-all,
+     for a feature still pending when the whole run ends - e.g. the run itself was stopped). A feature
+     is tracked in `PendingAfterFeature` from its `BeforeFeature` until its `AfterFeature` runs, and is
+     unregistered before the pump starts so a cut-short call can never be re-fired by the other call site.
+  `RunPendingAfterFeatures`' own per-feature routine, `RunAfterFeatureAndRecord`, records a report entry
+  only when there is something genuine to say (a hook failure, or a cut-short pump) - never a fake "ran
+  fine, nothing to say" entry for a feature with no matching `AfterFeature` hook - and builds its
+  `ScenarioContainer` through `PickleFeatureRun.BuildScenarioContainer()`, the same helper
+  `RunPickleScenario` uses, so both paths always carry the same baseline `StepRegistry`/`IStepClock`
+  registrations and can't drift apart.
 - A `BeforeFeature` failure fails only the scenario that triggered it, with a `[BeforeFeature]
   Type.Method` report entry. Later scenarios in the feature proceed normally; any type the failed hook
   never registered falls back to ordinary per-scenario construction. A failing `AfterFeature` follows
@@ -72,13 +96,17 @@ fit how Pickle already does DI and hooks, not copied from Reqnroll's mechanism.
   treat feature-registered state as shared across scenarios, which is the point of the tier.
 - `BeforeFeature` runs inside the first scenario that starts, so its time and any failure are charged
   to that scenario's result, not to a separate feature-level entry.
-- `AfterFeature` is only as reliable as the run-end backstop. `RunPendingAfterFeatures` is bounded and
-  synchronous, so an `AfterFeature` hook that needs many frames is cut short at that point, the same
-  limit the abandoned-scenario cleanup already has.
-- A feature's `ScheduledCount` depends on `RunStarted` seeing the filtered tree before the first
-  scenario runs. Code that drives `ScenarioRunner.Run` outside the Test Runner gets the
-  every-scenario-is-first-and-last fallback instead, which is correct for a single scenario but not
-  for a real multi-scenario feature run that bypasses `RunStarted`.
+- Whenever `AfterFeature` is forced by `RunPendingAfterFeatures` (the suite-level `TestFinished` trigger
+  or the run-end backstop) rather than by the normal in-`Run()` path, it is bounded and synchronous, so
+  an `AfterFeature` hook that needs many frames is cut short at that point - the same limit the
+  abandoned-scenario cleanup already has. Under any real filter this is now the *common* case, not a
+  rare one, so a multi-frame `AfterFeature` hook should not assume it always gets to wait across frames.
+- A feature's `ScheduledCount` is correct only for a genuinely unfiltered run (see the corrected bullet
+  above); under a filter it stays wrong, and relying on it alone would mean `AfterFeature` never fires
+  until the whole run ends. The suite-level `TestFinished` trigger exists specifically to cover that
+  gap, filter-correctly, with no counting involved. Code that drives `ScenarioRunner.Run` outside the
+  Test Runner (no `RunStarted`/`TestFinished` ever fire) still gets the every-scenario-is-first-and-last
+  fallback, correct for a single scenario but not for a real multi-scenario feature run driven this way.
 - No cross-feature sharing: a `FeatureContainer` lives for exactly one feature file. Exposing feature
   metadata (name, tags) as injectable data is out of scope and would be a separate change.
 
@@ -90,6 +118,6 @@ fit how Pickle already does DI and hooks, not copied from Reqnroll's mechanism.
   `RunBeforeFeature`/`RunAfterFeature`), `Editor/Discovery/FeatureContainer.cs`,
   `Editor/Discovery/ScenarioContainer.cs` (`parent` fallback in `Resolve`),
   `Editor/Execution/GherkinSuiteAttribute.cs` (`PickleFeatureRun`'s `FeatureContainer`, `ScheduledCount`,
-  and `RunPickleScenario`), `Editor/Execution/ScenarioRunner.cs` (`Run`'s `feature` parameter,
-  `RunPendingAfterFeatures`), `Editor/Reporting/PrettyReportCallbacks.cs` (`RunStarted`,
-  `RunFinished`).
+  `BuildScenarioContainer`, and `RunPickleScenario`), `Editor/Execution/ScenarioRunner.cs` (`Run`'s
+  `feature` parameter, `RunPendingAfterFeatures`, `RunAfterFeatureAndRecord`),
+  `Editor/Reporting/PrettyReportCallbacks.cs` (`RunStarted`, `Callbacks.TestFinished`, `RunFinished`).

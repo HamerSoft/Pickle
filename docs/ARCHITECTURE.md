@@ -125,8 +125,14 @@ This is where Pickle becomes real NUnit tests.
   frame-pumped `[UnityTest]`. A feature file that fails to parse, or a scenario whose outline can't
   be expanded, becomes one failing placeholder test instead of aborting the whole suite build.
   `PickleFeatureRun` also carries its feature's tags, a lazily-built `FeatureContainer`, its real
-  scenario test names, and a `ScheduledCount` - the number of those scenarios actually present in the
-  current run's filtered test tree, set by `PrettyReportCallbacks` (see Reporting). It lazily builds
+  scenario test names, and a `ScheduledCount` - the number of those scenarios `PrettyReportCallbacks`
+  counts in the tree `RunStarted` hands it (see Reporting). That tree is Unity's full, *unfiltered*
+  loaded test tree, so `ScheduledCount` is only reliable for a genuinely unfiltered run; a second,
+  filter-correct mechanism (below) covers `AfterFeature` under any real filter.
+  `BuildScenarioContainer()` builds this feature's scenario-scoped `ScenarioContainer`, parented on its
+  `FeatureContainer` and pre-registered with its `StepRegistry` and a fresh `UnityStepClock` - the one
+  place both `RunPickleScenario` and the `AfterFeature` backstop below build that container from, so the
+  two can't drift apart. It lazily builds
   and caches one `StepRegistry`/`HookRegistry` pair per test assembly (scanning that assembly plus
   Pickle's own, for the built-in steps), for the lifetime of the domain on Mono. Under CoreCLR, where a recompile no longer tears down the whole domain, that
   cache is cleared explicitly instead - see `ClearCacheOnCodeReload`/`[ClearCacheBetweenCodeLoads]`
@@ -134,9 +140,15 @@ This is where Pickle becomes real NUnit tests.
 - **`ScenarioRunner.Run`** drives one case. When given its `PickleFeatureRun`, it also fires
   `[BeforeFeature]` before the first scheduled scenario of that feature to start and `[AfterFeature]`
   after the last to finish, so a filtered subset still gets exactly one pair. `AfterFeature` is
-  guaranteed on three paths: the normal end of `Run`, the abandoned-scenario `Cleanup()` path, and a
-  run-end backstop (`RunPendingAfterFeatures`, called from `PrettyReportCallbacks`) for features whose
-  remaining scenarios never finished. See ADR 0017.
+  guaranteed on three paths: the normal end of `Run` (the only one able to let a genuine multi-frame
+  hook wait across real frames), the abandoned-scenario `Cleanup()` path, and the bounded/synchronous
+  `RunPendingAfterFeatures` backstop - called both from `PrettyReportCallbacks.Callbacks.TestFinished`
+  when a feature's own suite node finishes (filter-correct by construction, since Unity's
+  `TestStarted`/`TestFinished` bracket exactly a suite's actually-selected children - the common trigger
+  under any real filter, firing promptly rather than waiting for the whole run) and from `RunFinished`
+  as the final catch-all for a feature still pending when the run ends. `RunPendingAfterFeatures`'
+  per-feature routine records a report entry only when there is something genuine to say (a failure, or
+  a cut-short pump), never a fake "nothing happened" entry. See ADR 0017.
   For each case it runs before-hooks, then each step in order (wrapped by a
   `[BeforeStep]`/`[AfterStep]` pass, matched via `StepRegistry.Match`, argument-bound via
   `ArgumentExtractor.Extract`, invoked and — if it returns an `IEnumerator` — driven via
@@ -185,11 +197,19 @@ This is where Pickle becomes real NUnit tests.
 
 `ReportAccumulator` is a process-wide buffer `ScenarioRunner` records into as scenarios finish.
 `PrettyReportCallbacks` (`[InitializeOnLoad]`) registers with Unity's `TestRunnerApi`. On `RunStarted` it
-walks the already-filtered test tree to compute each feature's `ScheduledCount` for that run. On
-`RunFinished` it finishes any still-pending abandoned scenario, forces `AfterFeature` for any feature
-still awaiting it, and drains the accumulator through
+walks the test tree it is handed to compute each feature's `ScheduledCount` for that run - that tree is
+actually Unity's full, *unfiltered* loaded test tree (`ICallbacks.RunStarted`'s own doc says so), so
+`ScheduledCount` is correct only for a genuinely unfiltered run. On `TestFinished` it also catches a
+feature whose own suite node just finished and forces its still-pending `AfterFeature`
+(`ScenarioRunner.RunPendingAfterFeatures()`) - `TestStarted`/`TestFinished` fire for suite-level nodes
+too, bracketing exactly a suite's actually-selected children, so this is filter-correct by construction
+and is what actually fires `AfterFeature` promptly under any real filter, where `ScheduledCount` cannot.
+On `RunFinished` it finishes any still-pending abandoned scenario, forces `AfterFeature` for any feature
+still awaiting it (the final catch-all, for a feature still pending when the whole run ends), and drains
+the accumulator through
 `PrettyReportWriter` to `<project>/Logs/pickle-report.txt` — a plain-text, per-feature/scenario/step
-pass-fail report alongside Unity's own editor log.
+pass-fail report alongside Unity's own editor log. See ADR 0017 and the spec's "Addendum
+(post-implementation correction)" for the full story.
 
 ### Tooling (`Editor/Tooling`)
 
