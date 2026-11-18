@@ -23,7 +23,11 @@ namespace HamerSoft.Pickle.Editor.Execution
     /// </summary>
     public interface IStepContext
     {
-        /// <summary>The step currently running (or that just ran, inside an <c>[AfterStep]</c> hook).</summary>
+        /// <summary>
+        /// The step currently running (or that just ran, inside an <c>[AfterStep]</c> hook). <c>null</c> before
+        /// the first step starts - including inside a <c>[BeforeScenario]</c> hook, since <see cref="IStepContext"/>
+        /// is registered before those run. Holds the last step that ran, inside a trailing <c>[AfterScenario]</c> hook.
+        /// </summary>
         PickleStep Step { get; }
 
         /// <summary><c>null</c> until this step's outcome is known; then whether it passed.</summary>
@@ -196,6 +200,11 @@ namespace HamerSoft.Pickle.Editor.Execution
 
             try
             {
+                // Registered before the before-scenario hooks run (not just before the per-step loop) so a hook
+                // class that mixes scenario- and step-level hooks and injects IStepContext resolves from either.
+                var stepContext = new PickleStepContext();
+                container.Register<IStepContext>(stepContext);
+
                 var beforeFailures = new List<HookFailure>();
                 var before = hooks.RunBeforeScenario(container, scenarioCase.Tags, beforeFailures);
                 try
@@ -216,9 +225,6 @@ namespace HamerSoft.Pickle.Editor.Execution
                 }
                 else
                 {
-                    var stepContext = new PickleStepContext();
-                    container.Register<IStepContext>(stepContext);
-
                     foreach (var step in scenarioCase.Steps)
                     {
                         if (PickleDiagnostics.Enabled)

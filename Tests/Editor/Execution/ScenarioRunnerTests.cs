@@ -89,6 +89,16 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         public void AfterStep() => Log.Add($"after|{_context.Step.Text}|{_context.Passed}|{_context.Failure?.Message}");
     }
 
+    /// <summary>Mixes a scenario-level hook with a step-level hook on the same IStepContext-injecting class - pins that IStepContext is resolvable from a BeforeScenario hook, not just from inside the per-step loop.</summary>
+    class MixedScopeHooks
+    {
+        public static List<string> Calls = new();
+        private readonly IStepContext _context;
+        public MixedScopeHooks(IStepContext context) => _context = context;
+        public void BeforeScenario() => Calls.Add("before-scenario");
+        public void AfterStep() => Calls.Add($"after-step:{_context.Step.Text}");
+    }
+
     [TestFixture]
     public class ScenarioRunnerTests
     {
@@ -101,6 +111,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             RecordingSteps.Calls.Clear();
             ExplicitStepHooks.Calls.Clear();
             ContextRecordingHooks.Log.Clear();
+            MixedScopeHooks.Calls.Clear();
             PickleDiagnostics.Enabled = false;
         }
 
@@ -495,6 +506,20 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
                 "after|step three fails|False|boom",
             }, ContextRecordingHooks.Log);
             ReportAccumulator.Drain();
+        }
+
+        [Test]
+        public void Run_AClassInjectingIStepContext_IsResolvableFromABeforeScenarioHook()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") });
+            var hooks = new HookRegistry();
+            hooks.AddBeforeScenario(typeof(MixedScopeHooks).GetMethod(nameof(MixedScopeHooks.BeforeScenario)));
+            hooks.AddAfterStep(typeof(MixedScopeHooks).GetMethod(nameof(MixedScopeHooks.AfterStep)));
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks));
+
+            Assert.AreEqual(new[] { "before-scenario", "after-step:step one" }, MixedScopeHooks.Calls);
+            Assert.IsTrue(ReportAccumulator.Drain().Single().Passed);
         }
 
         static PickleStep Step(string text) => new PickleStep("Given", text, null, null);
