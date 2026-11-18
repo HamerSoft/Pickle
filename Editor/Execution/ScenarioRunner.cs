@@ -202,6 +202,11 @@ namespace HamerSoft.Pickle.Editor.Execution
 
                         if (feature != null && feature.MarkScenarioFinished())
                         {
+                            // Unregistered before the pump, not after: if this pump is itself cut short by
+                            // RunBounded's bound, the entry must not survive to be picked up (and re-fired) by a
+                            // later RunPendingAfterFeatures() call - mirroring how TakePendingCleanup clears its
+                            // own slot before invoking, not after.
+                            UnregisterPendingAfterFeature(feature);
                             var afterFeatureFailures = new List<HookFailure>();
                             var afterFeature = hooks.RunAfterFeature(container, feature.FeatureTags, afterFeatureFailures);
                             try
@@ -215,7 +220,6 @@ namespace HamerSoft.Pickle.Editor.Execution
                                 foreach (var f in afterFeatureFailures)
                                     stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
                             }
-                            UnregisterPendingAfterFeature(feature);
                         }
                     }
 
@@ -410,6 +414,9 @@ namespace HamerSoft.Pickle.Editor.Execution
 
                 if (feature != null && feature.MarkScenarioFinished())
                 {
+                    // Unregistered before the pump, not after: see the matching comment on the abandoned-scenario
+                    // Cleanup() block above - the same cut-short-mid-pump leak applies here.
+                    UnregisterPendingAfterFeature(feature);
                     var afterFeatureFailures = new List<HookFailure>();
                     var afterFeature = hooks.RunAfterFeature(container, feature.FeatureTags, afterFeatureFailures);
                     try
@@ -428,8 +435,6 @@ namespace HamerSoft.Pickle.Editor.Execution
                         if (failure == null)
                             failure = f.Exception;
                     }
-
-                    UnregisterPendingAfterFeature(feature);
                 }
             }
             finally
@@ -485,30 +490,46 @@ namespace HamerSoft.Pickle.Editor.Execution
 
         private static IEnumerator RunAfterFeatureAndRecord(PickleFeatureRun feature, HookRegistry hooks)
         {
+            // Unregistered before the pump, not after: see the matching comment in Run's Cleanup() block - if this
+            // pump is cut short by RunBounded's bound, the entry must not survive to be re-fired by a later
+            // RunPendingAfterFeatures() call.
+            UnregisterPendingAfterFeature(feature);
+
             var stepResults = new List<PickleStepResult>();
             var failures = new List<HookFailure>();
             var container = new ScenarioContainer(feature.FeatureContainer);
-            var after = hooks.RunAfterFeature(container, feature.FeatureTags, failures);
+            var finished = false;
             try
             {
-                while (after.MoveNext())
-                    yield return after.Current;
+                var after = hooks.RunAfterFeature(container, feature.FeatureTags, failures);
+                try
+                {
+                    while (after.MoveNext())
+                        yield return after.Current;
+                }
+                finally
+                {
+                    (after as IDisposable)?.Dispose();
+                    foreach (var f in failures)
+                        stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
+                }
+
+                finished = true;
             }
             finally
             {
-                (after as IDisposable)?.Dispose();
+                // Matches Cleanup()'s own AfterHooksCutShortText handling for the analogous abandoned-AfterScenario
+                // case: a cut-short routine still gets exactly one recorded report entry, never skipped.
+                if (!finished)
+                    stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX, false, AfterHooksCutShortText));
+
+                ReportAccumulator.Record(new PickleScenarioResult
+                {
+                    FeatureName = feature.FeatureName,
+                    ScenarioTestName = "[AfterFeature, forced at run end]",
+                    Steps = stepResults
+                });
             }
-
-            foreach (var f in failures)
-                stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
-
-            UnregisterPendingAfterFeature(feature);
-            ReportAccumulator.Record(new PickleScenarioResult
-            {
-                FeatureName = feature.FeatureName,
-                ScenarioTestName = "[AfterFeature, forced at run end]",
-                Steps = stepResults
-            });
         }
 
         /// <summary>
