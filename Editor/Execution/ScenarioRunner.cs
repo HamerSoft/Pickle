@@ -94,6 +94,12 @@ namespace HamerSoft.Pickle.Editor.Execution
             "test they cannot wait for frames, so they get at most " + CoroutineRunner.MAX_SYNCHRONOUS_ITERATIONS +
             " steps.)";
 
+        /// <summary>Report entry text added when a forced AfterFeature's own hooks had to be cut short (distinct
+        /// from <see cref="AfterHooksCutShortText"/>, which is about AfterScenario hooks specifically).</summary>
+        public static readonly string AfterFeatureHooksCutShortText =
+            "The feature's after-feature hooks were stopped before they finished. (Outside a running test they " +
+            "cannot wait for frames, so they get at most " + CoroutineRunner.MAX_SYNCHRONOUS_ITERATIONS + " steps.)";
+
         // Cleanup for a scenario that was started but never finished (abandoned and never disposed - e.g. a Unity
         // test timeout). Produces a routine that runs its outstanding after-hooks and records it.
         private static Func<IEnumerator> _pendingCleanup;
@@ -109,7 +115,11 @@ namespace HamerSoft.Pickle.Editor.Execution
         private static readonly Dictionary<PickleFeatureRun, HookRegistry> PendingAfterFeature = new Dictionary<PickleFeatureRun, HookRegistry>();
 
         private static void RegisterPendingAfterFeature(PickleFeatureRun feature, HookRegistry hooks) => PendingAfterFeature[feature] = hooks;
-        private static void UnregisterPendingAfterFeature(PickleFeatureRun feature) => PendingAfterFeature.Remove(feature);
+
+        // Returns whether this call is the one that actually removed the feature from the pending set (Dictionary.Remove's
+        // own return value) - used as the single gate for "should I fire AfterFeature right now" at every call site, so
+        // firing at most once per BeforeFeature is true by construction rather than depending on each site's own bookkeeping.
+        private static bool UnregisterPendingAfterFeature(PickleFeatureRun feature) => PendingAfterFeature.Remove(feature);
 
 #if UNITY_7000_0_OR_NEWER
         [ClearCacheBetweenCodeLoads]
@@ -175,6 +185,9 @@ namespace HamerSoft.Pickle.Editor.Execution
             IEnumerator Cleanup()
             {
                 var finished = false;
+                // Tracks which stage was running if the pump gets cut short, so the finally block can label it
+                // correctly (AfterScenario vs. AfterFeature) instead of always blaming AfterScenario.
+                var inAfterFeature = false;
                 try
                 {
                     stepResults.Add(new PickleStepResult(ABANDONED_STEP_TEXT, false,
@@ -200,13 +213,16 @@ namespace HamerSoft.Pickle.Editor.Execution
                                     f.Exception.Message));
                         }
 
-                        if (feature != null && feature.MarkScenarioFinished())
+                        // Unregistered before the pump, not after: if this pump is itself cut short by RunBounded's
+                        // bound, the entry must not survive to be picked up (and re-fired) by a later
+                        // RunPendingAfterFeatures() call - mirroring how TakePendingCleanup clears its own slot
+                        // before invoking, not after. The Remove's own return value is the single gate for firing,
+                        // alongside feature.MarkScenarioFinished(): both must hold, so a feature already fired via
+                        // another path (the suite-level TestFinished trigger, or a race with RunPendingAfterFeatures)
+                        // is never fired a second time here.
+                        if (feature != null && feature.MarkScenarioFinished() && UnregisterPendingAfterFeature(feature))
                         {
-                            // Unregistered before the pump, not after: if this pump is itself cut short by
-                            // RunBounded's bound, the entry must not survive to be picked up (and re-fired) by a
-                            // later RunPendingAfterFeatures() call - mirroring how TakePendingCleanup clears its
-                            // own slot before invoking, not after.
-                            UnregisterPendingAfterFeature(feature);
+                            inAfterFeature = true;
                             var afterFeatureFailures = new List<HookFailure>();
                             var afterFeature = hooks.RunAfterFeature(container, feature.FeatureTags, afterFeatureFailures);
                             try
@@ -228,7 +244,9 @@ namespace HamerSoft.Pickle.Editor.Execution
                 finally
                 {
                     if (!finished)
-                        stepResults.Add(new PickleStepResult(AFTER_HOOK_PREFIX, false, AfterHooksCutShortText));
+                        stepResults.Add(inAfterFeature
+                            ? new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX, false, AfterFeatureHooksCutShortText)
+                            : new PickleStepResult(AFTER_HOOK_PREFIX, false, AfterHooksCutShortText));
                     Record();
                 }
             }
@@ -412,11 +430,11 @@ namespace HamerSoft.Pickle.Editor.Execution
                         failure = f.Exception;
                 }
 
-                if (feature != null && feature.MarkScenarioFinished())
+                // Unregistered before the pump, not after: see the matching comment on the abandoned-scenario
+                // Cleanup() block above - the same cut-short-mid-pump leak applies here. The Remove's own return
+                // value is the single gate for firing, alongside feature.MarkScenarioFinished(): both must hold.
+                if (feature != null && feature.MarkScenarioFinished() && UnregisterPendingAfterFeature(feature))
                 {
-                    // Unregistered before the pump, not after: see the matching comment on the abandoned-scenario
-                    // Cleanup() block above - the same cut-short-mid-pump leak applies here.
-                    UnregisterPendingAfterFeature(feature);
                     var afterFeatureFailures = new List<HookFailure>();
                     var afterFeature = hooks.RunAfterFeature(container, feature.FeatureTags, afterFeatureFailures);
                     try
@@ -477,8 +495,12 @@ namespace HamerSoft.Pickle.Editor.Execution
 
         /// <summary>
         /// Forces AfterFeature for every feature whose BeforeFeature ran but whose remaining scenarios will never
-        /// finish normally (the run was stopped, or the rest were filtered out) - the unconditional backstop beyond
-        /// the normal end-of-Run and abandoned-scenario-cleanup paths. Bounded the same way RunPendingCleanup is.
+        /// finish normally on the normal in-<see cref="Run"/> path (filtered out, or the run was stopped) - the
+        /// unconditional backstop beyond the normal end-of-Run and abandoned-scenario-cleanup paths. Called from two
+        /// places: <see cref="PrettyReportCallbacks.Callbacks.TestFinished"/>, whenever a feature's own suite node
+        /// finishes (the common, filter-correct trigger - fires promptly after that feature's last selected
+        /// scenario, under any filter), and <see cref="PrettyReportCallbacks.Callbacks.RunFinished"/>, the final
+        /// catch-all for a feature still pending when the whole run ends. Bounded the same way RunPendingCleanup is.
         /// </summary>
         internal static void RunPendingAfterFeatures()
         {
@@ -492,12 +514,22 @@ namespace HamerSoft.Pickle.Editor.Execution
         {
             // Unregistered before the pump, not after: see the matching comment in Run's Cleanup() block - if this
             // pump is cut short by RunBounded's bound, the entry must not survive to be re-fired by a later
-            // RunPendingAfterFeatures() call.
-            UnregisterPendingAfterFeature(feature);
+            // RunPendingAfterFeatures() call. The Remove's own return value is the single gate for firing: only
+            // proceed if this call is the one that actually removed the feature from the pending set (it may
+            // already be gone - fired via the suite-level TestFinished trigger, or a previous entry in this same
+            // RunPendingAfterFeatures() sweep).
+            if (!UnregisterPendingAfterFeature(feature))
+                yield break;
 
             var stepResults = new List<PickleStepResult>();
             var failures = new List<HookFailure>();
+            // Same baseline registrations RunPickleScenario's normal path gets (StepRegistry, IStepClock) plus
+            // IStepContext, which BuildScenarioContainer can't register itself (PickleStepContext is private to
+            // this class) - an [AfterFeature] hook class that mixes in an IStepContext constructor dependency
+            // (see MixedScopeHooks for the precedent of mixing step/feature-level hooks on one class) must resolve
+            // here exactly as it does on the normal path, not just when the run happens to go unfiltered.
             var container = feature.BuildScenarioContainer();
+            container.Register<IStepContext>(new PickleStepContext());
             var finished = false;
             try
             {
@@ -511,17 +543,34 @@ namespace HamerSoft.Pickle.Editor.Execution
                 {
                     (after as IDisposable)?.Dispose();
                     foreach (var f in failures)
+                    {
                         stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
+                        // On the normal path an AfterFeature failure becomes the closing scenario's own NUnit
+                        // failure (red in the Test Runner). Here the scenario that triggered this forced run has
+                        // already finished (green) - a hook failure can never retroactively fail it, so it would
+                        // otherwise only ever reach pickle-report.txt. Log it loudly so it's visible without
+                        // having to go looking for that file.
+                        UnityEngine.Debug.LogError(
+                            $"Pickle: [AfterFeature] {f.HookName} failed for feature '{feature.FeatureName}' " +
+                            "(forced after its triggering scenario's own test had already finished, so this " +
+                            $"cannot fail that test - see pickle-report.txt): {f.Exception.Message}");
+                        UnityEngine.Debug.LogException(f.Exception);
+                    }
                 }
 
                 finished = true;
             }
             finally
             {
-                // Matches Cleanup()'s own AfterHooksCutShortText handling for the analogous abandoned-AfterScenario
-                // case: a cut-short routine still gets exactly one recorded report entry, never skipped.
+                // Matches Cleanup()'s own cut-short handling for the analogous abandoned-AfterScenario case: a
+                // cut-short routine still gets exactly one recorded report entry, never skipped - and, for the
+                // same invisible-failure reason as above, is also logged to the console.
                 if (!finished)
-                    stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX, false, AfterHooksCutShortText));
+                {
+                    stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX, false, AfterFeatureHooksCutShortText));
+                    UnityEngine.Debug.LogError(
+                        $"Pickle: [AfterFeature] forced for feature '{feature.FeatureName}' was cut short: {AfterFeatureHooksCutShortText}");
+                }
 
                 // Now that this backstop fires on every filtered run (not just the rare whole-run-stopped case),
                 // a feature with no matching AfterFeature hook at all must not get a fake "ran fine, nothing to
@@ -532,7 +581,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                     ReportAccumulator.Record(new PickleScenarioResult
                     {
                         FeatureName = feature.FeatureName,
-                        ScenarioTestName = "[AfterFeature, forced at run end]",
+                        ScenarioTestName = "[AfterFeature, forced]",
                         Steps = stepResults
                     });
                 }

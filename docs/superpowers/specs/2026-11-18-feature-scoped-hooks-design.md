@@ -311,7 +311,19 @@ failure - it runs before that scenario's own `BeforeScenario`, so a `BeforeFeatu
 `AfterFeature` failure: recorded into the closing scenario's own result with an `[AfterFeature]
 Type.Method` prefix, following `AfterScenario`'s existing precedence (first failure wins; an
 `AfterFeature` failure on an otherwise-passing scenario becomes *that* scenario's failure, exactly as an
-`AfterScenario` failure does today).
+`AfterScenario` failure does today) - but only on the normal in-`Run()` path, where `AfterFeature` runs
+inside the closing scenario's own pumped coroutine and a failure there can still become that scenario's
+own NUnit result (red in the Test Runner).
+
+When `AfterFeature` is instead forced by `RunPendingAfterFeatures` (the suite-level `TestFinished`
+trigger or the run-end backstop), the scenario that triggered it has already finished - and already
+reported its own result - by the time the backstop runs, so a hook failure there can never retroactively
+fail that test. `RunAfterFeatureAndRecord` still records it (an `[AfterFeature] Type.Method` entry, and a
+cut-short pump's own entry) into the synthetic `[AfterFeature, forced]` report entry, exactly as before,
+but that is now the *only* place such a failure would ever be visible, so it is also logged to the
+console via `Debug.LogError`/`Debug.LogException` (which preserves the exception's own stack trace) -
+unlike the normal path's failure, which needs no separate logging because it already becomes the test's
+own (loudly visible) result.
 
 ## What's left to the builder
 

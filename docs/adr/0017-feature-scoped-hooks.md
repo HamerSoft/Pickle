@@ -101,6 +101,13 @@ fit how Pickle already does DI and hooks, not copied from Reqnroll's mechanism.
   an `AfterFeature` hook that needs many frames is cut short at that point - the same limit the
   abandoned-scenario cleanup already has. Under any real filter this is now the *common* case, not a
   rare one, so a multi-frame `AfterFeature` hook should not assume it always gets to wait across frames.
+- A forced `AfterFeature` failure (or cut-short pump) cannot retroactively fail a test the way the normal
+  path's failure can: on the normal path, an `AfterFeature` failure becomes the closing scenario's own
+  NUnit result (red in the Test Runner); on the backstop path, that scenario's own test has already
+  finished (green) by the time the backstop runs, so a hook failure there can only ever reach the
+  synthetic `[AfterFeature, forced]` entry in `pickle-report.txt`. `RunAfterFeatureAndRecord` therefore
+  also logs each such failure (and a cut-short pump) to the console via `Debug.LogError`/
+  `Debug.LogException`, so it is visible without a developer having to go looking in that report file.
 - A feature's `ScheduledCount` is correct only for a genuinely unfiltered run (see the corrected bullet
   above); under a filter it stays wrong, and relying on it alone would mean `AfterFeature` never fires
   until the whole run ends. The suite-level `TestFinished` trigger exists specifically to cover that

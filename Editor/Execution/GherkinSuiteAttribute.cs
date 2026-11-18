@@ -261,7 +261,22 @@ namespace HamerSoft.Pickle.Editor.Execution
         internal bool MarkScenarioStarted()
         {
             _started++;
-            return ScheduledCount == null || _started == 1;
+            if (ScheduledCount == null)
+            {
+                // No real ScheduledCount was ever set (a direct ScenarioRunner.Run caller bypassing
+                // GherkinSuiteAttribute/PrettyReportCallbacks entirely - every unit test that doesn't call
+                // SetScheduledCount): every call here is its own independent "first", so the lazily-built
+                // FeatureContainer must not survive from one such "first" to the next, or a BeforeFeature hook's
+                // registrations would leak from one scenario into the next scenario's supposedly-fresh "first".
+                // Reset happens here (before BeforeFeature itself runs and might access FeatureContainer), not on
+                // every call unconditionally - when a real ScheduledCount is set there is only ever one genuine
+                // "first", and resetting there would wipe out that feature's own registrations before AfterFeature
+                // or the rest of its scenarios ever see them.
+                _featureContainer = null;
+                return true;
+            }
+
+            return _started == 1;
         }
 
         /// <summary>Returns true once <see cref="ScheduledCount"/> scenarios have finished (or on every call, if it was never set).</summary>

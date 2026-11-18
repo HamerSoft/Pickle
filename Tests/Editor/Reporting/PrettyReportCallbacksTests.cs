@@ -150,7 +150,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Reporting
             // RecordingAfterFeature never fails, so there is nothing genuine to report: RunFinished's forced
             // AfterFeature must not leave a fake "ran fine, nothing to say" entry in the report it just wrote.
             var reportPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "pickle-report.txt"));
-            StringAssert.DoesNotContain("[AfterFeature, forced at run end]", File.ReadAllText(reportPath));
+            StringAssert.DoesNotContain("[AfterFeature, forced]", File.ReadAllText(reportPath));
         }
 
         [Test]

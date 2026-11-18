@@ -89,6 +89,29 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         public void After() => Calls.Add(_clock != null ? "resolved" : "null");
     }
 
+    /// <summary>Constructor-injects IStepContext, mirroring MixedScopeHooks' precedent of mixing step/feature-level
+    /// hooks on one class, to pin that the backstop's container registers IStepContext too (I-A).</summary>
+    class StepContextInjectingAfterFeatureHook
+    {
+        public static List<string> Calls = new();
+        private readonly IStepContext _context;
+        public StepContextInjectingAfterFeatureHook(IStepContext context) => _context = context;
+        public void After() => Calls.Add(_context != null ? "resolved" : "null");
+    }
+
+    /// <summary>Injects FeatureContainer directly and records which instance it was given every time its
+    /// BeforeFeature hook runs - used to pin that the no-ScheduledCount fallback resets FeatureContainer between
+    /// successive "first" scenarios instead of leaking one feature's container (and whatever it holds) into the
+    /// next (tidy-up 2).</summary>
+    class FeatureContainerRegisteringHook
+    {
+        public static List<FeatureContainer> SeenContainers = new();
+        private readonly FeatureContainer _container;
+        public FeatureContainerRegisteringHook(FeatureContainer container) => _container = container;
+
+        public void BeforeFeature() => SeenContainers.Add(_container);
+    }
+
     class ExplicitStepHooks
     {
         public static List<string> Calls = new();
@@ -137,6 +160,8 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             MixedScopeHooks.Calls.Clear();
             ExplicitFeatureHooks.Calls.Clear();
             StepClockInjectingAfterFeatureHook.Calls.Clear();
+            StepContextInjectingAfterFeatureHook.Calls.Clear();
+            FeatureContainerRegisteringHook.SeenContainers.Clear();
             PickleDiagnostics.Enabled = false;
         }
 
@@ -385,13 +410,16 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             ReportAccumulator.Drain();
             CollectionAssert.IsEmpty(ExplicitFeatureHooks.Calls, "sanity: AfterFeature has not run yet");
 
+            // I-B: a backstop-forced cut-short pump is also logged to the console, since this run's scenario has
+            // already finished (green) and nothing else would otherwise surface it.
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("Pickle: \\[AfterFeature\\] forced for feature 'F' was cut short"));
             ScenarioRunner.RunPendingAfterFeatures(); // cuts the never-finishing AfterFeature hook short
 
             Assert.AreEqual(new[] { "after-feature-start" }, ExplicitFeatureHooks.Calls, "the hook body was entered exactly once");
             CollectionAssert.IsEmpty(PendingAfterFeatureField(), "unregistered before the pump, so it must not survive being cut short");
             var recorded = ReportAccumulator.Drain().Single();
-            Assert.AreEqual("[AfterFeature, forced at run end]", recorded.ScenarioTestName);
-            Assert.IsTrue(recorded.Steps.Any(s => s.FailureMessage == ScenarioRunner.AfterHooksCutShortText),
+            Assert.AreEqual("[AfterFeature, forced]", recorded.ScenarioTestName);
+            Assert.IsTrue(recorded.Steps.Any(s => s.FailureMessage == ScenarioRunner.AfterFeatureHooksCutShortText),
                 "the cut-short result is still recorded (Record() runs in a finally now) even though the pump never finished");
 
             ScenarioRunner.RunPendingAfterFeatures(); // must be a no-op now
@@ -924,10 +952,60 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
                 Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
             ReportAccumulator.Drain();
 
+            // I-B: the scenario that triggered this forced AfterFeature has already finished (green), so a hook
+            // failure here can only ever reach pickle-report.txt unless it is also logged to the console.
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("Pickle: \\[AfterFeature\\] ExplicitHooks\\.ThrowingAfter failed for feature 'F'"));
+            LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("InvalidOperationException: after boom"));
             ScenarioRunner.RunPendingAfterFeatures();
 
             var recorded = ReportAccumulator.Drain().Single();
             StringAssert.StartsWith("[AfterFeature] ExplicitHooks.ThrowingAfter", recorded.Steps[0].StepText);
+        }
+
+        [Test]
+        public void RunAfterFeatureAndRecord_BuildsAContainer_WithIStepContextRegisteredToo()
+        {
+            // I-A: the normal path (Run) registers IStepContext into the scenario's container before any hook
+            // runs, so an [AfterFeature] hook class that also injects IStepContext (mirroring MixedScopeHooks'
+            // precedent of mixing step/feature-level hooks on one class) must resolve it on the backstop path too.
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            feature.SetScheduledCount(2);
+            var hooks = new HookRegistry();
+            hooks.AddAfterFeature(typeof(StepContextInjectingAfterFeatureHook).GetMethod(nameof(StepContextInjectingAfterFeatureHook.After)));
+            StepContextInjectingAfterFeatureHook.Calls.Clear();
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), "F",
+                Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+            ReportAccumulator.Drain();
+
+            ScenarioRunner.RunPendingAfterFeatures();
+
+            Assert.AreEqual(new[] { "resolved" }, StepContextInjectingAfterFeatureHook.Calls, "IStepContext must resolve on the backstop path, not just the normal one");
+            CollectionAssert.IsEmpty(ReportAccumulator.Drain());
+        }
+
+        [Test]
+        public void MarkScenarioStarted_WithNoScheduledCount_ResetsFeatureContainer_SoEachFirstScenarioGetsAFreshOne()
+        {
+            // Tidy-up 2: with no ScheduledCount ever set (every direct ScenarioRunner.Run caller that bypasses
+            // GherkinSuiteAttribute/PrettyReportCallbacks), MarkScenarioStarted() returns true on every call -
+            // every scenario is treated as its own "first". Without resetting the lazily-built FeatureContainer
+            // between such calls, a BeforeFeature hook's registrations from one "first" would leak into the next.
+            var feature = new PickleFeatureRun("F", GetType().Assembly); // no SetScheduledCount call
+            var hooks = new HookRegistry();
+            hooks.AddBeforeFeature(typeof(FeatureContainerRegisteringHook).GetMethod(nameof(FeatureContainerRegisteringHook.BeforeFeature)));
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", new[] { Step("step one") }), "F",
+                Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+            ReportAccumulator.Drain();
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("two", new[] { Step("step one") }), "F",
+                Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+            ReportAccumulator.Drain();
+
+            Assert.AreEqual(2, FeatureContainerRegisteringHook.SeenContainers.Count, "BeforeFeature must fire again as its own independent 'first' under the fallback");
+            Assert.AreNotSame(FeatureContainerRegisteringHook.SeenContainers[0], FeatureContainerRegisteringHook.SeenContainers[1],
+                "the second call's hook must get a fresh FeatureContainer, not a leftover from the first call");
         }
 
         [Test]
