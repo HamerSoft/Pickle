@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.ExceptionServices;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Parsing;
@@ -116,6 +117,7 @@ namespace HamerSoft.Pickle.Editor.Execution
         {
             _pendingCleanup = null;
             _pendingOwner = null;
+            PendingAfterFeature.Clear();
         }
 #endif
 
@@ -196,6 +198,24 @@ namespace HamerSoft.Pickle.Editor.Execution
                             foreach (var f in afterFailures)
                                 stepResults.Add(new PickleStepResult(AFTER_HOOK_PREFIX + f.HookName, false,
                                     f.Exception.Message));
+                        }
+
+                        if (feature != null && feature.MarkScenarioFinished())
+                        {
+                            var afterFeatureFailures = new List<HookFailure>();
+                            var afterFeature = hooks.RunAfterFeature(container, feature.FeatureTags, afterFeatureFailures);
+                            try
+                            {
+                                while (afterFeature.MoveNext())
+                                    yield return afterFeature.Current;
+                            }
+                            finally
+                            {
+                                (afterFeature as IDisposable)?.Dispose();
+                                foreach (var f in afterFeatureFailures)
+                                    stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
+                            }
+                            UnregisterPendingAfterFeature(feature);
                         }
                     }
 
@@ -448,6 +468,47 @@ namespace HamerSoft.Pickle.Editor.Execution
             var pending = TakePendingCleanup();
             if (pending != null)
                 RunBounded(pending);
+        }
+
+        /// <summary>
+        /// Forces AfterFeature for every feature whose BeforeFeature ran but whose remaining scenarios will never
+        /// finish normally (the run was stopped, or the rest were filtered out) - the unconditional backstop beyond
+        /// the normal end-of-Run and abandoned-scenario-cleanup paths. Bounded the same way RunPendingCleanup is.
+        /// </summary>
+        internal static void RunPendingAfterFeatures()
+        {
+            foreach (var entry in PendingAfterFeature.ToArray())
+            {
+                RunBounded(RunAfterFeatureAndRecord(entry.Key, entry.Value));
+            }
+        }
+
+        private static IEnumerator RunAfterFeatureAndRecord(PickleFeatureRun feature, HookRegistry hooks)
+        {
+            var stepResults = new List<PickleStepResult>();
+            var failures = new List<HookFailure>();
+            var container = new ScenarioContainer(feature.FeatureContainer);
+            var after = hooks.RunAfterFeature(container, feature.FeatureTags, failures);
+            try
+            {
+                while (after.MoveNext())
+                    yield return after.Current;
+            }
+            finally
+            {
+                (after as IDisposable)?.Dispose();
+            }
+
+            foreach (var f in failures)
+                stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
+
+            UnregisterPendingAfterFeature(feature);
+            ReportAccumulator.Record(new PickleScenarioResult
+            {
+                FeatureName = feature.FeatureName,
+                ScenarioTestName = "[AfterFeature, forced at run end]",
+                Steps = stepResults
+            });
         }
 
         /// <summary>

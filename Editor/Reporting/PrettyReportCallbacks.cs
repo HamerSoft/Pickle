@@ -31,17 +31,18 @@ namespace HamerSoft.Pickle.Editor.Reporting
             api.RegisterCallbacks(new Callbacks());
         }
 
-        private class Callbacks : ICallbacks
+        internal class Callbacks : ICallbacks
         {
-            public void RunStarted(ITestAdaptor testsToRun)
-            {
-            }
+            public void RunStarted(ITestAdaptor testsToRun) => ComputeScheduledFeatureCounts(testsToRun);
 
             public void RunFinished(ITestResultAdaptor result)
             {
                 // A scenario abandoned by the run's last test (e.g. a timeout) is finished off and recorded now,
                 // into this run's report, instead of lingering until some later run.
                 ScenarioRunner.RunPendingCleanup();
+                // A feature whose BeforeFeature ran but whose remaining scenarios never got the chance to finish
+                // normally (filtered out, or the run was stopped) still needs its AfterFeature.
+                ScenarioRunner.RunPendingAfterFeatures();
                 PrettyReportWriter.WriteToFile(ReportAccumulator.Drain(), ReportPath);
             }
 
@@ -54,6 +55,27 @@ namespace HamerSoft.Pickle.Editor.Reporting
                 // Finish off this test's scenario straight away if it was abandoned (e.g. a timeout).
                 ScenarioRunner.RunPendingCleanupFor(result?.Test?.FullName);
             }
+        }
+
+        /// <summary>
+        /// Walks the (already filtered, by NUnit category/assembly/etc.) test tree Unity is about to run and sets
+        /// each scheduled <see cref="PickleFeatureRun"/>'s <see cref="PickleFeatureRun.ScheduledCount"/> to the
+        /// number of its own scenario tests actually present in that tree - so a feature run as a filtered subset
+        /// still gets exactly one BeforeFeature/AfterFeature pair, not zero and not a guess.
+        /// </summary>
+        private static void ComputeScheduledFeatureCounts(ITestAdaptor node)
+        {
+            if (PickleFeatureRun.FeatureSuitesByFullName.TryGetValue(node.FullName, out var run))
+            {
+                var scheduled = 0;
+                foreach (var child in node.Children)
+                    if (run.ScenarioTestNames.Contains(child.FullName))
+                        scheduled++;
+                run.SetScheduledCount(scheduled);
+            }
+
+            foreach (var child in node.Children)
+                ComputeScheduledFeatureCounts(child);
         }
     }
 }
