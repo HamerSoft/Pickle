@@ -271,6 +271,21 @@ namespace HamerSoft.Pickle.Editor.Execution
             return ScheduledCount == null || _finished >= ScheduledCount.Value;
         }
 
+        /// <summary>
+        /// Builds a fresh <see cref="ScenarioContainer"/> parented on this feature's <see cref="FeatureContainer"/>
+        /// and pre-registered with this feature's <see cref="StepRegistry"/> and a fresh <see cref="UnityStepClock"/> -
+        /// the baseline registrations every scenario (whether run normally or forced by the <c>AfterFeature</c>
+        /// backstop) needs available to resolve. The one shared place both <see cref="PickleScenarioTestMethods.RunPickleScenario"/>
+        /// and <see cref="ScenarioRunner"/>'s run-end backstop build their container from, so the two can't drift apart.
+        /// </summary>
+        internal ScenarioContainer BuildScenarioContainer()
+        {
+            var container = new ScenarioContainer(FeatureContainer);
+            container.Register(Registry);
+            container.Register<IStepClock>(new UnityStepClock());
+            return container;
+        }
+
         StepAndHookRegistries Registries
         {
             get
@@ -361,9 +376,7 @@ namespace HamerSoft.Pickle.Editor.Execution
         public static IEnumerator RunPickleScenario(PickleFeatureRun feature, PickleScenarioCase scenarioCase)
         {
             var registry = feature.Registry;
-            var container = new ScenarioContainer(feature.FeatureContainer);
-            container.Register(registry);
-            container.Register<IStepClock>(new UnityStepClock());
+            var container = feature.BuildScenarioContainer();
             return ScenarioRunner.Run(scenarioCase, feature.FeatureName, registry, container, feature.Hooks, feature);
         }
 

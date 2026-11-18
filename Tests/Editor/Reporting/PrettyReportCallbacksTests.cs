@@ -18,7 +18,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Reporting
     {
         public string FullName { get; set; }
         public IEnumerable<ITestAdaptor> Children { get; set; } = Array.Empty<ITestAdaptor>();
-        public bool IsSuite => true;
+        public bool IsSuite { get; set; } = true;
         public bool HasChildren => true;
         public string Id => throw new NotImplementedException();
         public string Name => throw new NotImplementedException();
@@ -47,6 +47,34 @@ namespace HamerSoft.Pickle.Tests.Editor.Reporting
         public string ParentUniqueName => throw new NotImplementedException();
         public int ChildIndex => throw new NotImplementedException();
         public TestMode TestMode => throw new NotImplementedException();
+    }
+
+    /// <summary>Minimal ITestResultAdaptor fake: only Test matters to TestFinished's suite-node check.</summary>
+    class FakeTestResultAdaptor : ITestResultAdaptor
+    {
+        public ITestAdaptor Test { get; set; }
+        public string Name => throw new NotImplementedException();
+        public string FullName => throw new NotImplementedException();
+        public string ResultState => throw new NotImplementedException();
+
+        // Unqualified "TestStatus" is ambiguous here: NUnit.Framework.Interfaces (imported for ITestAdaptor's own
+        // TypeInfo/Method members) and UnityEditor.TestTools.TestRunner.Api each declare a type named TestStatus -
+        // only the latter is the interface member's actual type.
+        public UnityEditor.TestTools.TestRunner.Api.TestStatus TestStatus => throw new NotImplementedException();
+        public double Duration => throw new NotImplementedException();
+        public DateTime StartTime => throw new NotImplementedException();
+        public DateTime EndTime => throw new NotImplementedException();
+        public string Message => throw new NotImplementedException();
+        public string StackTrace => throw new NotImplementedException();
+        public int AssertCount => throw new NotImplementedException();
+        public int FailCount => throw new NotImplementedException();
+        public int PassCount => throw new NotImplementedException();
+        public int SkipCount => throw new NotImplementedException();
+        public int InconclusiveCount => throw new NotImplementedException();
+        public bool HasChildren => throw new NotImplementedException();
+        public IEnumerable<ITestResultAdaptor> Children => throw new NotImplementedException();
+        public string Output => throw new NotImplementedException();
+        public TNode ToXml() => throw new NotImplementedException();
     }
 
     public class PrettyReportCallbacksTests
@@ -119,12 +147,44 @@ namespace HamerSoft.Pickle.Tests.Editor.Reporting
             new PrettyReportCallbacks.Callbacks().RunFinished(null); // RunFinished never reads its argument today
 
             Assert.AreEqual(new[] { "after-feature" }, ExplicitFeatureHooks.Calls);
-            // RunFinished's own ReportAccumulator.Drain() (for PrettyReportWriter.WriteToFile) already consumed
-            // and cleared the forced AfterFeature's recorded result by the time this line runs, so re-draining
-            // the accumulator here would trivially be empty - the only observable trace of it left is the report
-            // file RunFinished just wrote, which is checked instead.
+            // RecordingAfterFeature never fails, so there is nothing genuine to report: RunFinished's forced
+            // AfterFeature must not leave a fake "ran fine, nothing to say" entry in the report it just wrote.
             var reportPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "pickle-report.txt"));
-            StringAssert.Contains("[AfterFeature, forced at run end]", File.ReadAllText(reportPath));
+            StringAssert.DoesNotContain("[AfterFeature, forced at run end]", File.ReadAllText(reportPath));
+        }
+
+        [Test]
+        public void TestFinished_ForASuiteNode_ForcesAStillPendingAfterFeature()
+        {
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            feature.SetScheduledCount(2); // wrong on purpose - simulates what RunStarted's unfiltered count would set
+            var hooks = new HookRegistry();
+            hooks.AddAfterFeature(typeof(ExplicitFeatureHooks).GetMethod(nameof(ExplicitFeatureHooks.RecordingAfterFeature)));
+            PickleFeatureRun.FeatureSuitesByFullName["Suite.F"] = feature;
+            ExplicitFeatureHooks.Calls.Clear();
+
+            // Only one of the feature's two "scheduled" scenarios actually runs (simulating a filtered run) -
+            // the normal in-Run() path's MarkScenarioFinished() check never becomes true.
+            var e = ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), "F",
+                new StepRegistry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature);
+            while (e.MoveNext()) { }
+            ReportAccumulator.Drain();
+            Assert.IsEmpty(ExplicitFeatureHooks.Calls, "sanity: AfterFeature has not run yet via the normal path");
+
+            var suiteNode = new FakeTestAdaptor { FullName = "Suite.F", IsSuite = true };
+            new PrettyReportCallbacks.Callbacks().TestFinished(new FakeTestResultAdaptor { Test = suiteNode });
+
+            Assert.AreEqual(new[] { "after-feature" }, ExplicitFeatureHooks.Calls);
+        }
+
+        [Test]
+        public void TestFinished_ForALeafNode_OrAnUnknownSuite_DoesNotForceAnything()
+        {
+            var leaf = new FakeTestAdaptor { FullName = "Suite.F.One", IsSuite = false };
+            var unknownSuite = new FakeTestAdaptor { FullName = "Suite.NotAFeature", IsSuite = true };
+
+            Assert.DoesNotThrow(() => new PrettyReportCallbacks.Callbacks().TestFinished(new FakeTestResultAdaptor { Test = leaf }));
+            Assert.DoesNotThrow(() => new PrettyReportCallbacks.Callbacks().TestFinished(new FakeTestResultAdaptor { Test = unknownSuite }));
         }
     }
 }

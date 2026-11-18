@@ -497,7 +497,7 @@ namespace HamerSoft.Pickle.Editor.Execution
 
             var stepResults = new List<PickleStepResult>();
             var failures = new List<HookFailure>();
-            var container = new ScenarioContainer(feature.FeatureContainer);
+            var container = feature.BuildScenarioContainer();
             var finished = false;
             try
             {
@@ -523,12 +523,19 @@ namespace HamerSoft.Pickle.Editor.Execution
                 if (!finished)
                     stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX, false, AfterHooksCutShortText));
 
-                ReportAccumulator.Record(new PickleScenarioResult
+                // Now that this backstop fires on every filtered run (not just the rare whole-run-stopped case),
+                // a feature with no matching AfterFeature hook at all must not get a fake "ran fine, nothing to
+                // say" report entry - only record when there is something genuine to report (a failure, or a
+                // cut-short pump).
+                if (stepResults.Count > 0)
                 {
-                    FeatureName = feature.FeatureName,
-                    ScenarioTestName = "[AfterFeature, forced at run end]",
-                    Steps = stepResults
-                });
+                    ReportAccumulator.Record(new PickleScenarioResult
+                    {
+                        FeatureName = feature.FeatureName,
+                        ScenarioTestName = "[AfterFeature, forced at run end]",
+                        Steps = stepResults
+                    });
+                }
             }
         }
 

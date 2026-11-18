@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Execution;
+using HamerSoft.Pickle.Editor.Execution.BuiltInSteps;
 using HamerSoft.Pickle.Editor.Parsing;
 using HamerSoft.Pickle.Editor.Reporting;
 using NUnit.Framework;
@@ -78,6 +79,16 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         public IEnumerator NeverFinishingAfterFeature() { Calls.Add("after-feature-start"); while (true) yield return null; }
     }
 
+    /// <summary>Constructor-injects IStepClock, mirroring EventuallySteps, to pin that the backstop's container
+    /// resolves the same baseline registrations the normal path's does.</summary>
+    class StepClockInjectingAfterFeatureHook
+    {
+        public static List<string> Calls = new();
+        private readonly IStepClock _clock;
+        public StepClockInjectingAfterFeatureHook(IStepClock clock) => _clock = clock;
+        public void After() => Calls.Add(_clock != null ? "resolved" : "null");
+    }
+
     class ExplicitStepHooks
     {
         public static List<string> Calls = new();
@@ -125,6 +136,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             ContextRecordingHooks.Log.Clear();
             MixedScopeHooks.Calls.Clear();
             ExplicitFeatureHooks.Calls.Clear();
+            StepClockInjectingAfterFeatureHook.Calls.Clear();
             PickleDiagnostics.Enabled = false;
         }
 
@@ -310,7 +322,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
-        public void RunPendingAfterFeatures_ForcesAndRecords_EveryStillPendingFeature_ThenIsANoOp()
+        public void RunPendingAfterFeatures_ForcesEveryStillPendingFeature_ButRecordsNothingWhenNothingFailed_ThenIsANoOp()
         {
             var feature = new PickleFeatureRun("F", GetType().Assembly);
             feature.SetScheduledCount(2); // the second scenario never starts - run "stopped" early
@@ -325,7 +337,9 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             ScenarioRunner.RunPendingAfterFeatures();
 
             Assert.AreEqual(new[] { "before-feature", "after-feature" }, ExplicitFeatureHooks.Calls);
-            CollectionAssert.IsNotEmpty(ReportAccumulator.Drain());
+            // RecordingAfterFeature never fails, so there is nothing genuine to report - a fake "ran fine" entry
+            // must not be added (see RunAfterFeatureAndRecord_WhenNothingFailed_RecordsNothing for the focused case).
+            CollectionAssert.IsEmpty(ReportAccumulator.Drain());
 
             ScenarioRunner.RunPendingAfterFeatures(); // nothing left pending
             Assert.AreEqual(new[] { "before-feature", "after-feature" }, ExplicitFeatureHooks.Calls);
@@ -863,6 +877,76 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
 
             Assert.AreEqual(new[] { "before-feature" }, ExplicitFeatureHooks.Calls);
             ReportAccumulator.Drain();
+        }
+
+        // ---- Task 8: the backstop's reporting must not add fake entries, and its container must carry the same baseline registrations the normal path's does ----
+
+        [Test]
+        public void RunAfterFeatureAndRecord_WhenNothingFailed_RecordsNothing()
+        {
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            var hooks = new HookRegistry();
+            hooks.AddAfterFeature(typeof(ExplicitFeatureHooks).GetMethod(nameof(ExplicitFeatureHooks.RecordingAfterFeature)));
+            ExplicitFeatureHooks.Calls.Clear();
+
+            // Register it pending the same way BeforeFeature already does, then force it via the public entry point.
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), "F",
+                Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+            ReportAccumulator.Drain();
+
+            ScenarioRunner.RunPendingAfterFeatures(); // nothing pending - the scenario above already completed and self-fired
+
+            // Re-register it pending by hand via a second feature instance that never gets its own AfterFeature through Run,
+            // to isolate RunAfterFeatureAndRecord's own recording behavior from Run's.
+            var pendingOnly = new PickleFeatureRun("F2", GetType().Assembly);
+            pendingOnly.SetScheduledCount(2);
+            var hooks2 = new HookRegistry();
+            hooks2.AddAfterFeature(typeof(ExplicitFeatureHooks).GetMethod(nameof(ExplicitFeatureHooks.RecordingAfterFeature)));
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("two", Array.Empty<PickleStep>()), "F2",
+                Registry(), new ScenarioContainer(pendingOnly.FeatureContainer), hooks2, pendingOnly));
+            ReportAccumulator.Drain();
+
+            ScenarioRunner.RunPendingAfterFeatures();
+
+            Assert.AreEqual(new[] { "after-feature", "after-feature" }, ExplicitFeatureHooks.Calls);
+            CollectionAssert.IsEmpty(ReportAccumulator.Drain(), "a successful forced AfterFeature with no failures must not add a fake report entry");
+        }
+
+        [Test]
+        public void RunAfterFeatureAndRecord_WhenAHookFails_StillRecordsIt()
+        {
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            feature.SetScheduledCount(2);
+            var hooks = new HookRegistry();
+            hooks.AddAfterFeature(typeof(ExplicitHooks).GetMethod(nameof(ExplicitHooks.ThrowingAfter))); // reuses the existing "after boom" fixture, registered as an AfterFeature hook here
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), "F",
+                Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+            ReportAccumulator.Drain();
+
+            ScenarioRunner.RunPendingAfterFeatures();
+
+            var recorded = ReportAccumulator.Drain().Single();
+            StringAssert.StartsWith("[AfterFeature] ExplicitHooks.ThrowingAfter", recorded.Steps[0].StepText);
+        }
+
+        [Test]
+        public void RunAfterFeatureAndRecord_BuildsAContainer_WithTheSameBaselineRegistrationsTheNormalPathHas()
+        {
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            feature.SetScheduledCount(2);
+            var hooks = new HookRegistry();
+            hooks.AddAfterFeature(typeof(StepClockInjectingAfterFeatureHook).GetMethod(nameof(StepClockInjectingAfterFeatureHook.After)));
+            StepClockInjectingAfterFeatureHook.Calls.Clear();
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), "F",
+                Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+            ReportAccumulator.Drain();
+
+            ScenarioRunner.RunPendingAfterFeatures();
+
+            Assert.AreEqual(new[] { "resolved" }, StepClockInjectingAfterFeatureHook.Calls, "IStepClock must resolve on the backstop path, not just the normal one");
+            CollectionAssert.IsEmpty(ReportAccumulator.Drain());
         }
 
         // ---- diagnostic logging (PickleDiagnostics.Enabled) ----
