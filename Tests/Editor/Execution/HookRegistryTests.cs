@@ -42,6 +42,24 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         [AfterScenario] public void After() => Calls.Add("after");
     }
 
+    [PickleIgnore]
+    class FakeStepHooks
+    {
+        public static List<string> Calls = new();
+        [BeforeStep] public void Before() => Calls.Add("before-step");
+        [AfterStep] public void After() => Calls.Add("after-step");
+    }
+
+    [PickleIgnore]
+    class TaggedStepHooks
+    {
+        public static List<string> Calls = new();
+        [BeforeStep] public void Untagged() => Calls.Add("untagged");
+        [BeforeStep("ui")] public void UiOnly() => Calls.Add("ui");
+        [BeforeStep("ui", "smoke")] public void UiOrSmoke() => Calls.Add("ui-or-smoke");
+        [BeforeStep("@needs-data")] public void NeedsDataOnly() => Calls.Add("needs-data");
+    }
+
     [TestFixture]
     public class HookRegistryTests
     {
@@ -245,6 +263,106 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             var hit = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "ui" });
             while (hit.MoveNext()) { }
             Assert.AreEqual(new[] { "before" }, FakeHooks.Calls);
+        }
+
+        // ---- BeforeStep/AfterStep ----
+
+        [Test]
+        public void RunBeforeStep_InvokesEveryBeforeStepMethod()
+        {
+            FakeStepHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(FakeStepHooks));
+
+            var e = registry.RunBeforeStep(new ScenarioContainer());
+            while (e.MoveNext()) { }
+
+            Assert.AreEqual(new[] { "before-step" }, FakeStepHooks.Calls);
+        }
+
+        [Test]
+        public void RunAfterStep_RunsEveryAfterStepMethod_EvenWhenAnEarlierOneThrows()
+        {
+            FakeStepHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.AddAfterStep(typeof(ExplicitHooks).GetMethod(nameof(ExplicitHooks.ThrowingAfter)));
+            registry.AddAfterStep(typeof(FakeStepHooks).GetMethod(nameof(FakeStepHooks.After)));
+
+            var e = registry.RunAfterStep(new ScenarioContainer());
+            Assert.Throws<System.InvalidOperationException>(() => { while (e.MoveNext()) { } });
+
+            Assert.AreEqual(new[] { "after-step" }, FakeStepHooks.Calls, "a failing after-step hook must not stop the next one");
+        }
+
+        [Test]
+        public void RunBeforeStep_RethrowsAHooksOwnException_NotAReflectionWrapper()
+        {
+            var registry = new HookRegistry();
+            registry.AddBeforeStep(typeof(ExplicitHooks).GetMethod(nameof(ExplicitHooks.ThrowingBefore)));
+
+            var thrown = Assert.Throws<System.InvalidOperationException>(() =>
+            {
+                var e = registry.RunBeforeStep(new ScenarioContainer());
+                while (e.MoveNext()) { }
+            });
+            Assert.AreEqual("before boom", thrown.Message);
+        }
+
+        [Test]
+        public void RunBeforeStep_WithScenarioTags_RunsUntaggedHooks_AndHooksWhoseTagsIntersect()
+        {
+            TaggedStepHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(TaggedStepHooks));
+
+            var e = registry.RunBeforeStep(new ScenarioContainer(), new[] { "ui" });
+            while (e.MoveNext()) { }
+
+            CollectionAssert.AreEquivalent(new[] { "untagged", "ui", "ui-or-smoke" }, TaggedStepHooks.Calls);
+        }
+
+        [Test]
+        public void RunBeforeStep_WithNoMatchingScenarioTags_OnlyRunsTheUntaggedHooks()
+        {
+            TaggedStepHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(TaggedStepHooks));
+
+            var e = registry.RunBeforeStep(new ScenarioContainer(), new[] { "other" });
+            while (e.MoveNext()) { }
+
+            Assert.AreEqual(new[] { "untagged" }, TaggedStepHooks.Calls);
+        }
+
+        [Test]
+        public void BeforeStepAttribute_StripsALeadingAtFromItsTags()
+        {
+            var method = typeof(TaggedStepHooks).GetMethod(nameof(TaggedStepHooks.NeedsDataOnly));
+            var attribute = method.GetCustomAttribute<BeforeStepAttribute>();
+            Assert.AreEqual(new[] { "needs-data" }, attribute.Tags);
+        }
+
+        [Test]
+        public void AfterStepAttribute_StripsALeadingAtFromItsTags()
+        {
+            var attribute = new AfterStepAttribute("@needs-data");
+            Assert.AreEqual(new[] { "needs-data" }, attribute.Tags);
+        }
+
+        [Test]
+        public void AddBeforeStep_WithExplicitTags_OnlyRunsWhenAScenarioTagMatches()
+        {
+            FakeStepHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.AddBeforeStep(typeof(FakeStepHooks).GetMethod(nameof(FakeStepHooks.Before)), new[] { "ui" });
+
+            var miss = registry.RunBeforeStep(new ScenarioContainer(), new[] { "other" });
+            while (miss.MoveNext()) { }
+            Assert.IsEmpty(FakeStepHooks.Calls);
+
+            var hit = registry.RunBeforeStep(new ScenarioContainer(), new[] { "ui" });
+            while (hit.MoveNext()) { }
+            Assert.AreEqual(new[] { "before-step" }, FakeStepHooks.Calls);
         }
     }
 }

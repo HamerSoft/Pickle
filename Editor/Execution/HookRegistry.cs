@@ -33,6 +33,35 @@ namespace HamerSoft.Pickle.Editor.Execution
         public AfterScenarioAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
     }
 
+    /// <summary>
+    /// Marks a method to run before each step. May return <c>void</c> or <see cref="IEnumerator"/>, and takes no
+    /// parameters - it learns the current step via a constructor-injected <see cref="IStepContext"/>. With no
+    /// tags, always runs; with tags, runs only when the scenario carries at least one of them.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    public class BeforeStepAttribute : Attribute
+    {
+        public IReadOnlyList<string> Tags { get; }
+
+        /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.</summary>
+        public BeforeStepAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
+    }
+
+    /// <summary>
+    /// Marks a method to run after each step - whether that step passed, failed, or never ran because its own
+    /// <see cref="BeforeStepAttribute"/> hook failed. May return <c>void</c> or <see cref="IEnumerator"/>, and
+    /// takes no parameters - it learns the step and its outcome via a constructor-injected <see cref="IStepContext"/>.
+    /// With no tags, always runs; with tags, runs only when the scenario carries at least one of them.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    public class AfterStepAttribute : Attribute
+    {
+        public IReadOnlyList<string> Tags { get; }
+
+        /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.</summary>
+        public AfterStepAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
+    }
+
     /// <summary>A hook method that threw, together with the (unwrapped) exception it threw.</summary>
     public readonly struct HookFailure
     {
@@ -71,6 +100,8 @@ namespace HamerSoft.Pickle.Editor.Execution
 
         private readonly List<HookEntry> _beforeHooks = new List<HookEntry>();
         private readonly List<HookEntry> _afterHooks = new List<HookEntry>();
+        private readonly List<HookEntry> _beforeSteps = new List<HookEntry>();
+        private readonly List<HookEntry> _afterSteps = new List<HookEntry>();
         private readonly HashSet<Assembly> _scannedAssemblies = new HashSet<Assembly>();
 
         /// <summary>
@@ -112,6 +143,18 @@ namespace HamerSoft.Pickle.Editor.Execution
             {
                 _afterHooks.Add(new HookEntry(method, after.Tags));
             }
+
+            var beforeStep = method.GetCustomAttribute<BeforeStepAttribute>(inherit: false);
+            if (beforeStep != null)
+            {
+                _beforeSteps.Add(new HookEntry(method, beforeStep.Tags));
+            }
+
+            var afterStep = method.GetCustomAttribute<AfterStepAttribute>(inherit: false);
+            if (afterStep != null)
+            {
+                _afterSteps.Add(new HookEntry(method, afterStep.Tags));
+            }
         }
 
         /// <summary>
@@ -127,6 +170,20 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// </summary>
         public void AddAfterScenario(MethodInfo method, IReadOnlyList<string> tags = null) =>
             _afterHooks.Add(new HookEntry(method, NormalizeTags(tags)));
+
+        /// <summary>
+        /// Registers <paramref name="method"/> as a before-step hook, without needing the attribute. With no
+        /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
+        /// </summary>
+        public void AddBeforeStep(MethodInfo method, IReadOnlyList<string> tags = null) =>
+            _beforeSteps.Add(new HookEntry(method, NormalizeTags(tags)));
+
+        /// <summary>
+        /// Registers <paramref name="method"/> as an after-step hook, without needing the attribute. With no
+        /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
+        /// </summary>
+        public void AddAfterStep(MethodInfo method, IReadOnlyList<string> tags = null) =>
+            _afterSteps.Add(new HookEntry(method, NormalizeTags(tags)));
 
         /// <summary>
         /// Runs every before-scenario hook, in discovery order, pumping any coroutine hooks to completion. Stops at
@@ -156,6 +213,36 @@ namespace HamerSoft.Pickle.Editor.Execution
         internal IEnumerator RunAfterScenario(ScenarioContainer container, IReadOnlyList<string> scenarioTags, List<HookFailure> failures)
         {
             return RunHooks(_afterHooks, container, stopAtFirstFailure: false, scenarioTags, failures);
+        }
+
+        /// <summary>
+        /// Runs every before-step hook, in discovery order, pumping any coroutine hooks to completion. Stops at
+        /// the first hook that throws and rethrows that hook's own exception (not a reflection wrapper).
+        /// </summary>
+        public IEnumerator RunBeforeStep(ScenarioContainer container, IReadOnlyList<string> scenarioTags = null)
+        {
+            return RunAndRethrow(_beforeSteps, container, stopAtFirstFailure: true, scenarioTags ?? Array.Empty<string>());
+        }
+
+        /// <summary>
+        /// Runs every after-step hook, in discovery order, pumping any coroutine hooks to completion. A failing
+        /// hook does not stop the remaining after-step hooks; the first failure is rethrown once they have all run.
+        /// </summary>
+        public IEnumerator RunAfterStep(ScenarioContainer container, IReadOnlyList<string> scenarioTags = null)
+        {
+            return RunAndRethrow(_afterSteps, container, stopAtFirstFailure: false, scenarioTags ?? Array.Empty<string>());
+        }
+
+        /// <summary>Like <see cref="RunBeforeStep(ScenarioContainer, IReadOnlyList{string})"/>, but reports a failure into <paramref name="failures"/> instead of throwing.</summary>
+        internal IEnumerator RunBeforeStep(ScenarioContainer container, IReadOnlyList<string> scenarioTags, List<HookFailure> failures)
+        {
+            return RunHooks(_beforeSteps, container, stopAtFirstFailure: true, scenarioTags, failures);
+        }
+
+        /// <summary>Like <see cref="RunAfterStep(ScenarioContainer, IReadOnlyList{string})"/>, but reports failures into <paramref name="failures"/> instead of throwing.</summary>
+        internal IEnumerator RunAfterStep(ScenarioContainer container, IReadOnlyList<string> scenarioTags, List<HookFailure> failures)
+        {
+            return RunHooks(_afterSteps, container, stopAtFirstFailure: false, scenarioTags, failures);
         }
 
         private static IEnumerator RunAndRethrow(List<HookEntry> hooks, ScenarioContainer container, bool stopAtFirstFailure,
