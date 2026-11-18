@@ -70,6 +70,25 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
     }
 
+    class ExplicitStepHooks
+    {
+        public static List<string> Calls = new();
+        public void ThrowingBeforeStep() => throw new InvalidOperationException("before-step boom");
+        public void ThrowingAfterStep() => throw new InvalidOperationException("after-step boom");
+        public void RecordingBeforeStep() => Calls.Add("before-step");
+        public void RecordingAfterStep() => Calls.Add("after-step");
+    }
+
+    /// <summary>Constructor-injects IStepContext exactly like EventuallySteps does with IStepClock, to pin what a step hook observes.</summary>
+    class ContextRecordingHooks
+    {
+        public static List<string> Log = new();
+        private readonly IStepContext _context;
+        public ContextRecordingHooks(IStepContext context) => _context = context;
+        public void BeforeStep() => Log.Add($"before|{_context.Step.Text}|{_context.Passed}");
+        public void AfterStep() => Log.Add($"after|{_context.Step.Text}|{_context.Passed}|{_context.Failure?.Message}");
+    }
+
     [TestFixture]
     public class ScenarioRunnerTests
     {
@@ -80,6 +99,8 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             ReportAccumulator.Drain();
             ExplicitHooks.Calls.Clear();
             RecordingSteps.Calls.Clear();
+            ExplicitStepHooks.Calls.Clear();
+            ContextRecordingHooks.Log.Clear();
             PickleDiagnostics.Enabled = false;
         }
 
@@ -365,6 +386,115 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             Assert.AreEqual(new[] { "abandoned", "next" }, recorded.Select(r => r.ScenarioTestName).ToArray());
             Assert.IsFalse(recorded[0].Passed);
             Assert.IsTrue(recorded[1].Passed);
+        }
+
+        // ---- BeforeStep/AfterStep ----
+
+        [Test]
+        public void Run_WhenABeforeStepHookThrows_SkipsTheStepAction_RecordsItKeyedByTheStepText_AndStillRunsAfterStep()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") });
+            var hooks = new HookRegistry();
+            hooks.AddBeforeStep(typeof(ExplicitStepHooks).GetMethod(nameof(ExplicitStepHooks.ThrowingBeforeStep)));
+            hooks.AddAfterStep(typeof(ExplicitStepHooks).GetMethod(nameof(ExplicitStepHooks.RecordingAfterStep)));
+
+            var thrown = Assert.Throws<InvalidOperationException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks)));
+
+            Assert.AreEqual("before-step boom", thrown.Message);
+            CollectionAssert.IsEmpty(RecordingSteps.Calls, "the step's own action must never run");
+            Assert.AreEqual(new[] { "after-step" }, ExplicitStepHooks.Calls);
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.AreEqual(1, recorded.Steps.Count);
+            Assert.AreEqual("step one", recorded.Steps[0].StepText);
+            Assert.IsFalse(recorded.Steps[0].Passed);
+            StringAssert.StartsWith("[BeforeStep] ExplicitStepHooks.ThrowingBeforeStep: before-step boom", recorded.Steps[0].FailureMessage);
+        }
+
+        [Test]
+        public void Run_WhenAnAfterStepHookThrowsOnAPassingStep_TheScenarioFails_WithASeparateReportEntry()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") });
+            var hooks = new HookRegistry();
+            hooks.AddAfterStep(typeof(ExplicitStepHooks).GetMethod(nameof(ExplicitStepHooks.ThrowingAfterStep)));
+
+            var thrown = Assert.Throws<InvalidOperationException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks)));
+
+            Assert.AreEqual("after-step boom", thrown.Message);
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.IsFalse(recorded.Passed);
+            Assert.AreEqual("step one", recorded.Steps[0].StepText);
+            Assert.IsTrue(recorded.Steps[0].Passed);
+            StringAssert.StartsWith("[AfterStep] ExplicitStepHooks.ThrowingAfterStep (after: step one)", recorded.Steps[1].StepText);
+            Assert.AreEqual("after-step boom", recorded.Steps[1].FailureMessage);
+        }
+
+        [Test]
+        public void Run_WhenAnAfterStepHookThrowsAfterTheStepItselfFailed_TheStepFailureIsWhatSurfaces_AndBothAreRecorded()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step three fails") });
+            var hooks = new HookRegistry();
+            hooks.AddAfterStep(typeof(ExplicitStepHooks).GetMethod(nameof(ExplicitStepHooks.ThrowingAfterStep)));
+
+            var thrown = Assert.Throws<AssertionException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks)));
+
+            Assert.AreEqual("boom", thrown.Message);
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.AreEqual("step three fails", recorded.Steps[0].StepText);
+            Assert.IsFalse(recorded.Steps[0].Passed);
+            StringAssert.StartsWith("[AfterStep] ExplicitStepHooks.ThrowingAfterStep (after: step three fails)", recorded.Steps[1].StepText);
+            Assert.AreEqual("after-step boom", recorded.Steps[1].FailureMessage);
+        }
+
+        [Test]
+        public void Run_RunsBeforeStepAndAfterStepHooksAroundEveryStep_InOrder()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one"), Step("step two waits a frame") });
+            var hooks = new HookRegistry();
+            hooks.AddBeforeStep(typeof(ExplicitStepHooks).GetMethod(nameof(ExplicitStepHooks.RecordingBeforeStep)));
+            hooks.AddAfterStep(typeof(ExplicitStepHooks).GetMethod(nameof(ExplicitStepHooks.RecordingAfterStep)));
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks));
+
+            Assert.AreEqual(new[] { "before-step", "after-step", "before-step", "after-step" }, ExplicitStepHooks.Calls);
+            Assert.AreEqual(new[] { "one", "two-start", "two-end" }, RecordingSteps.Calls);
+            Assert.IsTrue(ReportAccumulator.Drain().Single().Passed);
+        }
+
+        [Test]
+        public void Run_StepHooks_AreScopedByTheScenariosTags_LikeScenarioHooks()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") }, new[] { "ui" });
+            var hooks = new HookRegistry();
+            hooks.AddBeforeStep(typeof(ExplicitStepHooks).GetMethod(nameof(ExplicitStepHooks.RecordingBeforeStep)), new[] { "ui" });
+            hooks.AddAfterStep(typeof(ExplicitStepHooks).GetMethod(nameof(ExplicitStepHooks.RecordingAfterStep)), new[] { "smoke" });
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks));
+
+            Assert.AreEqual(new[] { "before-step" }, ExplicitStepHooks.Calls);
+        }
+
+        [Test]
+        public void Run_IStepContext_ReflectsTheCurrentStepsTextAndOutcome_AndIsResetBetweenSteps()
+        {
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one"), Step("step three fails") });
+            var hooks = new HookRegistry();
+            hooks.AddBeforeStep(typeof(ContextRecordingHooks).GetMethod(nameof(ContextRecordingHooks.BeforeStep)));
+            hooks.AddAfterStep(typeof(ContextRecordingHooks).GetMethod(nameof(ContextRecordingHooks.AfterStep)));
+
+            Assert.Throws<AssertionException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks)));
+
+            Assert.AreEqual(new[]
+            {
+                "before|step one|",
+                "after|step one|True|",
+                "before|step three fails|",
+                "after|step three fails|False|boom",
+            }, ContextRecordingHooks.Log);
+            ReportAccumulator.Drain();
         }
 
         static PickleStep Step(string text) => new PickleStep("Given", text, null, null);
