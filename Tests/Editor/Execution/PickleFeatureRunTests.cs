@@ -20,6 +20,51 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             Assert.IsTrue(run.Registry.Bindings.Any(b => b.DeclaringType.Name == "LiveSteps"));
         }
 
+        [Test]
+        public void MarkScenarioStarted_WithNoScheduledCountSet_AlwaysReportsFirst()
+        {
+            var run = new PickleFeatureRun("F", typeof(PickleFeatureRunTests).Assembly);
+            Assert.IsTrue(run.MarkScenarioStarted());
+            Assert.IsTrue(run.MarkScenarioStarted(), "no ScheduledCount: every call is treated as first, by design");
+        }
+
+        [Test]
+        public void MarkScenarioStarted_WithAScheduledCountSet_OnlyTheFirstCallReportsFirst()
+        {
+            var run = new PickleFeatureRun("F", typeof(PickleFeatureRunTests).Assembly);
+            run.SetScheduledCount(2);
+            Assert.IsTrue(run.MarkScenarioStarted());
+            Assert.IsFalse(run.MarkScenarioStarted());
+        }
+
+        [Test]
+        public void MarkScenarioFinished_WithAScheduledCountSet_OnlyReportsLastOnceTheCountIsReached()
+        {
+            var run = new PickleFeatureRun("F", typeof(PickleFeatureRunTests).Assembly);
+            run.SetScheduledCount(2);
+            Assert.IsFalse(run.MarkScenarioFinished());
+            Assert.IsTrue(run.MarkScenarioFinished());
+        }
+
+        [Test]
+        public void SetScheduledCount_ResetsBothCounters()
+        {
+            var run = new PickleFeatureRun("F", typeof(PickleFeatureRunTests).Assembly);
+            run.SetScheduledCount(1);
+            run.MarkScenarioStarted();
+            run.MarkScenarioFinished();
+
+            run.SetScheduledCount(1); // simulates a second RunStarted against a reused instance
+            Assert.IsTrue(run.MarkScenarioStarted(), "counters must be back at zero");
+        }
+
+        [Test]
+        public void FeatureContainer_ReturnsTheSameInstance_OnRepeatedAccess()
+        {
+            var run = new PickleFeatureRun("F", typeof(PickleFeatureRunTests).Assembly);
+            Assert.AreSame(run.FeatureContainer, run.FeatureContainer);
+        }
+
 #if UNITY_7000_0_OR_NEWER
         [Test]
         public void ClearCacheOnCodeReload_EmptiesTheSharedCache()

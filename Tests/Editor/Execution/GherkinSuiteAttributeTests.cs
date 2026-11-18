@@ -311,6 +311,41 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             finally { DeleteTempFeature(featurePath); }
         }
 
+        [Test]
+        public void BuildFeatureSuite_RecordsOnlyRealScenarioTests_NotTheOutlinePlaceholder_IntoScenarioTestNames()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: F\n  Scenario: Fine\n    Given step one\n" +
+                "  Scenario Outline: Bad\n    Given step <missing>\n    Examples:\n      | v |\n      | 1 |\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var suite = suites.Single(s => s.Name == "F");
+                var run = PickleFeatureRun.FeatureSuitesByFullName[suite.FullName];
+
+                Assert.AreEqual(2, suite.Tests.Count, "sanity: both the real scenario and the placeholder were built");
+                Assert.AreEqual(1, run.ScenarioTestNames.Count, "only the real scenario test counts as scheduled");
+                CollectionAssert.Contains(run.ScenarioTestNames, suite.Tests.Single(t => t.Name == "Fine").FullName);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFeatureSuite_SetsFeatureTags_FromTheFeaturesOwnTags_NotAnyScenariosTags()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "@slow\nFeature: F\n  @smoke\n  Scenario: One\n    Given step one\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var suite = suites.Single(s => s.Name == "F");
+                var run = PickleFeatureRun.FeatureSuitesByFullName[suite.FullName];
+
+                Assert.AreEqual(new[] { "slow" }, run.FeatureTags);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
         static void AssertFailsWhenInvoked(TestMethod test, string expectedInMessage)
         {
             Assert.AreEqual(RunState.Runnable, test.RunState);

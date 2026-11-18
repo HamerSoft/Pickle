@@ -72,7 +72,9 @@ namespace HamerSoft.Pickle.Editor.Execution
         private TestSuite BuildFeatureSuite(ITypeInfo markerType, string suiteName, PickleFeature feature)
         {
             var suite = CreateSuite(markerType, suiteName);
-            var run = new PickleFeatureRun(suite.Name, markerType.Assembly);
+            var featureTags = feature.Tags.Select(ScenarioStepListBuilder.StripTagPrefix).Distinct().ToList();
+            var run = new PickleFeatureRun(suite.Name, markerType.Assembly, featureTags);
+            PickleFeatureRun.FeatureSuitesByFullName[suite.FullName] = run;
             var usedTestNames = new HashSet<string>();
 
             foreach (var scenario in feature.Scenarios)
@@ -103,6 +105,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                 {
                     var testName = UniqueName(scenarioCase.TestName, usedTestNames);
                     var test = BuildScenarioTest(markerType, suite, testName, run, scenarioCase);
+                    run.ScenarioTestNames.Add(test.FullName);
                     // scenarioCase.Tags is already the full feature + scenario + Examples-row tag set, stripped and deduplicated.
                     foreach (var tag in scenarioCase.Tags)
                         test.Properties.Add(PropertyNames.Category, tag);
@@ -206,6 +209,8 @@ namespace HamerSoft.Pickle.Editor.Execution
         static readonly object CacheLock = new object();
         static readonly Dictionary<Assembly, StepAndHookRegistries> Cache = new Dictionary<Assembly, StepAndHookRegistries>();
 
+        internal static readonly Dictionary<string, PickleFeatureRun> FeatureSuitesByFullName = new Dictionary<string, PickleFeatureRun>();
+
 #if UNITY_7000_0_OR_NEWER
         [ClearCacheBetweenCodeLoads]
         static void ClearCacheOnCodeReload()
@@ -213,24 +218,58 @@ namespace HamerSoft.Pickle.Editor.Execution
             lock (CacheLock)
             {
                 Cache.Clear();
+                FeatureSuitesByFullName.Clear();
             }
         }
 #endif
 
         readonly Assembly _stepAssembly;
         StepAndHookRegistries _registries;
+        FeatureContainer _featureContainer;
 
         public string FeatureName { get; }
 
-        public PickleFeatureRun(string featureName, Assembly stepAssembly)
+        public IReadOnlyList<string> FeatureTags { get; }
+
+        internal readonly HashSet<string> ScenarioTestNames = new HashSet<string>();
+
+        public PickleFeatureRun(string featureName, Assembly stepAssembly, IReadOnlyList<string> featureTags = null)
         {
             FeatureName = featureName;
             _stepAssembly = stepAssembly;
+            FeatureTags = featureTags ?? Array.Empty<string>();
         }
 
         public StepRegistry Registry => Registries.Steps;
 
         public HookRegistry Hooks => Registries.Hooks;
+
+        public FeatureContainer FeatureContainer => _featureContainer ??= new FeatureContainer();
+
+        public int? ScheduledCount { get; private set; }
+        int _started;
+        int _finished;
+
+        internal void SetScheduledCount(int count)
+        {
+            ScheduledCount = count;
+            _started = 0;
+            _finished = 0;
+        }
+
+        /// <summary>Returns true the first time this is called since the last <see cref="SetScheduledCount"/> (or ever, if it was never called).</summary>
+        internal bool MarkScenarioStarted()
+        {
+            _started++;
+            return ScheduledCount == null || _started == 1;
+        }
+
+        /// <summary>Returns true once <see cref="ScheduledCount"/> scenarios have finished (or on every call, if it was never set).</summary>
+        internal bool MarkScenarioFinished()
+        {
+            _finished++;
+            return ScheduledCount == null || _finished >= ScheduledCount.Value;
+        }
 
         StepAndHookRegistries Registries
         {
