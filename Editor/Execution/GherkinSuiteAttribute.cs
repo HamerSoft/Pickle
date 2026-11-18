@@ -361,10 +361,10 @@ namespace HamerSoft.Pickle.Editor.Execution
         public static IEnumerator RunPickleScenario(PickleFeatureRun feature, PickleScenarioCase scenarioCase)
         {
             var registry = feature.Registry;
-            var container = new ScenarioContainer();
+            var container = new ScenarioContainer(feature.FeatureContainer);
             container.Register(registry);
             container.Register<IStepClock>(new UnityStepClock());
-            return ScenarioRunner.Run(scenarioCase, feature.FeatureName, registry, container, feature.Hooks);
+            return ScenarioRunner.Run(scenarioCase, feature.FeatureName, registry, container, feature.Hooks, feature);
         }
 
         /// <summary>Stands in for input Pickle could not turn into runnable scenarios (a feature file that failed to parse, an outline that could not be expanded).</summary>
