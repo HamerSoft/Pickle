@@ -78,6 +78,12 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// <summary>Prefix of the report entry for a failed after-step hook ("[AfterStep] Type.Method (after: step text)").</summary>
         private const string AFTER_STEP_HOOK_PREFIX = "[AfterStep] ";
 
+        /// <summary>Prefix of the report entry for a failed before-feature hook ("[BeforeFeature] Type.Method").</summary>
+        private const string BEFORE_FEATURE_HOOK_PREFIX = "[BeforeFeature] ";
+
+        /// <summary>Prefix of the report entry for a failed after-feature hook ("[AfterFeature] Type.Method").</summary>
+        private const string AFTER_FEATURE_HOOK_PREFIX = "[AfterFeature] ";
+
         /// <summary>Report entry text marking a scenario that was stopped before it finished.</summary>
         public const string ABANDONED_STEP_TEXT = "[Scenario abandoned before it finished]";
 
@@ -95,6 +101,15 @@ namespace HamerSoft.Pickle.Editor.Execution
         // callback only ever cleans up its own test's scenario, never one that is still live.
         private static string _pendingOwner;
 
+        // A feature whose BeforeFeature has run but whose AfterFeature has not yet - paired with the exact
+        // HookRegistry its scenario ran with (not feature.Hooks, which would re-trigger PickleFeatureRun's own
+        // lazy assembly scan and could resolve a different registry). Populated/depopulated on the normal path
+        // here; drained by Task 5's abandoned-scenario cleanup and run-end backstop.
+        private static readonly Dictionary<PickleFeatureRun, HookRegistry> PendingAfterFeature = new Dictionary<PickleFeatureRun, HookRegistry>();
+
+        private static void RegisterPendingAfterFeature(PickleFeatureRun feature, HookRegistry hooks) => PendingAfterFeature[feature] = hooks;
+        private static void UnregisterPendingAfterFeature(PickleFeatureRun feature) => PendingAfterFeature.Remove(feature);
+
 #if UNITY_7000_0_OR_NEWER
         [ClearCacheBetweenCodeLoads]
         static void ClearPendingCleanupOnCodeReload()
@@ -105,7 +120,7 @@ namespace HamerSoft.Pickle.Editor.Execution
 #endif
 
         public static IEnumerator Run(PickleScenarioCase scenarioCase, string featureName, StepRegistry registry,
-            ScenarioContainer container, HookRegistry hooks)
+            ScenarioContainer container, HookRegistry hooks, PickleFeatureRun feature = null)
         {
             // A previous scenario abandoned without being disposed: finish it off here, where we can wait for frames.
             var previous = TakePendingCleanup();
@@ -205,122 +220,148 @@ namespace HamerSoft.Pickle.Editor.Execution
                 var stepContext = new PickleStepContext();
                 container.Register<IStepContext>(stepContext);
 
-                var beforeFailures = new List<HookFailure>();
-                var before = hooks.RunBeforeScenario(container, scenarioCase.Tags, beforeFailures);
-                try
+                if (feature != null && feature.MarkScenarioStarted())
                 {
-                    while (before.MoveNext())
-                        yield return before.Current;
-                }
-                finally
-                {
-                    (before as IDisposable)?.Dispose();
-                }
-
-                if (beforeFailures.Count > 0)
-                {
-                    var f = beforeFailures[0];
-                    stepResults.Add(new PickleStepResult(BEFORE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
-                    failure = f.Exception;
-                }
-                else
-                {
-                    foreach (var step in scenarioCase.Steps)
+                    RegisterPendingAfterFeature(feature, hooks);
+                    var beforeFeatureFailures = new List<HookFailure>();
+                    var beforeFeature = hooks.RunBeforeFeature(container, feature.FeatureTags, beforeFeatureFailures);
+                    try
                     {
-                        if (PickleDiagnostics.Enabled)
-                        {
-                            Debug.Log($"[Pickle] Step: {step.Text}");
-                        }
+                        while (beforeFeature.MoveNext())
+                            yield return beforeFeature.Current;
+                    }
+                    finally
+                    {
+                        (beforeFeature as IDisposable)?.Dispose();
+                    }
 
-                        stepContext.Step = step;
-                        stepContext.Passed = null;
-                        stepContext.Failure = null;
+                    if (beforeFeatureFailures.Count > 0)
+                    {
+                        var f = beforeFeatureFailures[0];
+                        stepResults.Add(new PickleStepResult(BEFORE_FEATURE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
+                        failure = f.Exception;
+                    }
+                }
 
-                        Exception stepOutcomeFailure = null;
+                if (failure == null)
+                {
+                    var beforeFailures = new List<HookFailure>();
+                    var before = hooks.RunBeforeScenario(container, scenarioCase.Tags, beforeFailures);
+                    try
+                    {
+                        while (before.MoveNext())
+                            yield return before.Current;
+                    }
+                    finally
+                    {
+                        (before as IDisposable)?.Dispose();
+                    }
 
-                        var beforeStepFailures = new List<HookFailure>();
-                        var beforeStep = hooks.RunBeforeStep(container, scenarioCase.Tags, beforeStepFailures);
-                        try
+                    if (beforeFailures.Count > 0)
+                    {
+                        var f = beforeFailures[0];
+                        stepResults.Add(new PickleStepResult(BEFORE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
+                        failure = f.Exception;
+                    }
+                    else
+                    {
+                        foreach (var step in scenarioCase.Steps)
                         {
-                            while (beforeStep.MoveNext())
-                                yield return beforeStep.Current;
-                        }
-                        finally
-                        {
-                            (beforeStep as IDisposable)?.Dispose();
-                        }
+                            if (PickleDiagnostics.Enabled)
+                            {
+                                Debug.Log($"[Pickle] Step: {step.Text}");
+                            }
 
-                        if (beforeStepFailures.Count > 0)
-                        {
-                            var f = beforeStepFailures[0];
-                            stepOutcomeFailure = f.Exception;
-                            stepResults.Add(new PickleStepResult(step.Text, false,
-                                $"{BEFORE_STEP_HOOK_PREFIX}{f.HookName}: {f.Exception.Message}"));
-                        }
-                        else
-                        {
-                            IEnumerator routine;
+                            stepContext.Step = step;
+                            stepContext.Passed = null;
+                            stepContext.Failure = null;
+
+                            Exception stepOutcomeFailure = null;
+
+                            var beforeStepFailures = new List<HookFailure>();
+                            var beforeStep = hooks.RunBeforeStep(container, scenarioCase.Tags, beforeStepFailures);
                             try
                             {
-                                var binding = registry.Match(step.Text);
-                                var args = ArgumentExtractor.Extract(binding, step);
-                                var instance = binding.Method.IsStatic ? null : container.Resolve(binding.DeclaringType);
-                                routine = CoroutineRunner.Invoke(binding.Method, instance, args) as IEnumerator;
+                                while (beforeStep.MoveNext())
+                                    yield return beforeStep.Current;
                             }
-                            catch (Exception e)
+                            finally
                             {
-                                stepOutcomeFailure = CoroutineRunner.Unwrap(e);
-                                if (stepOutcomeFailure is PickleMissingStepException missing)
-                                    missing.Snippet = MissingStepSnippetGenerator.Generate(step.Keyword, step.Text);
-                                routine = null;
+                                (beforeStep as IDisposable)?.Dispose();
                             }
 
-                            if (stepOutcomeFailure == null && routine != null)
+                            if (beforeStepFailures.Count > 0)
                             {
-                                Exception stepFailure = null;
-                                var pump = CoroutineRunner.Run(routine, e => stepFailure = e);
+                                var f = beforeStepFailures[0];
+                                stepOutcomeFailure = f.Exception;
+                                stepResults.Add(new PickleStepResult(step.Text, false,
+                                    $"{BEFORE_STEP_HOOK_PREFIX}{f.HookName}: {f.Exception.Message}"));
+                            }
+                            else
+                            {
+                                IEnumerator routine;
                                 try
                                 {
-                                    while (pump.MoveNext())
-                                        yield return pump.Current;
+                                    var binding = registry.Match(step.Text);
+                                    var args = ArgumentExtractor.Extract(binding, step);
+                                    var instance = binding.Method.IsStatic ? null : container.Resolve(binding.DeclaringType);
+                                    routine = CoroutineRunner.Invoke(binding.Method, instance, args) as IEnumerator;
                                 }
-                                finally
+                                catch (Exception e)
                                 {
-                                    (pump as IDisposable)?.Dispose();
+                                    stepOutcomeFailure = CoroutineRunner.Unwrap(e);
+                                    if (stepOutcomeFailure is PickleMissingStepException missing)
+                                        missing.Snippet = MissingStepSnippetGenerator.Generate(step.Keyword, step.Text);
+                                    routine = null;
                                 }
 
-                                stepOutcomeFailure = stepFailure;
+                                if (stepOutcomeFailure == null && routine != null)
+                                {
+                                    Exception stepFailure = null;
+                                    var pump = CoroutineRunner.Run(routine, e => stepFailure = e);
+                                    try
+                                    {
+                                        while (pump.MoveNext())
+                                            yield return pump.Current;
+                                    }
+                                    finally
+                                    {
+                                        (pump as IDisposable)?.Dispose();
+                                    }
+
+                                    stepOutcomeFailure = stepFailure;
+                                }
+
+                                stepResults.Add(new PickleStepResult(step.Text, stepOutcomeFailure == null, stepOutcomeFailure?.Message));
                             }
 
-                            stepResults.Add(new PickleStepResult(step.Text, stepOutcomeFailure == null, stepOutcomeFailure?.Message));
-                        }
+                            stepContext.Passed = stepOutcomeFailure == null;
+                            stepContext.Failure = stepOutcomeFailure;
+                            failure = stepOutcomeFailure;
 
-                        stepContext.Passed = stepOutcomeFailure == null;
-                        stepContext.Failure = stepOutcomeFailure;
-                        failure = stepOutcomeFailure;
+                            var afterStepFailures = new List<HookFailure>();
+                            var afterStep = hooks.RunAfterStep(container, scenarioCase.Tags, afterStepFailures);
+                            try
+                            {
+                                while (afterStep.MoveNext())
+                                    yield return afterStep.Current;
+                            }
+                            finally
+                            {
+                                (afterStep as IDisposable)?.Dispose();
+                            }
 
-                        var afterStepFailures = new List<HookFailure>();
-                        var afterStep = hooks.RunAfterStep(container, scenarioCase.Tags, afterStepFailures);
-                        try
-                        {
-                            while (afterStep.MoveNext())
-                                yield return afterStep.Current;
-                        }
-                        finally
-                        {
-                            (afterStep as IDisposable)?.Dispose();
-                        }
+                            foreach (var f in afterStepFailures)
+                            {
+                                stepResults.Add(new PickleStepResult($"{AFTER_STEP_HOOK_PREFIX}{f.HookName} (after: {step.Text})",
+                                    false, f.Exception.Message));
+                                if (failure == null)
+                                    failure = f.Exception;
+                            }
 
-                        foreach (var f in afterStepFailures)
-                        {
-                            stepResults.Add(new PickleStepResult($"{AFTER_STEP_HOOK_PREFIX}{f.HookName} (after: {step.Text})",
-                                false, f.Exception.Message));
-                            if (failure == null)
-                                failure = f.Exception;
+                            if (failure != null)
+                                break;
                         }
-
-                        if (failure != null)
-                            break;
                     }
                 }
 
@@ -345,6 +386,30 @@ namespace HamerSoft.Pickle.Editor.Execution
                     stepResults.Add(new PickleStepResult(AFTER_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
                     if (failure == null)
                         failure = f.Exception;
+                }
+
+                if (feature != null && feature.MarkScenarioFinished())
+                {
+                    var afterFeatureFailures = new List<HookFailure>();
+                    var afterFeature = hooks.RunAfterFeature(container, feature.FeatureTags, afterFeatureFailures);
+                    try
+                    {
+                        while (afterFeature.MoveNext())
+                            yield return afterFeature.Current;
+                    }
+                    finally
+                    {
+                        (afterFeature as IDisposable)?.Dispose();
+                    }
+
+                    foreach (var f in afterFeatureFailures)
+                    {
+                        stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
+                        if (failure == null)
+                            failure = f.Exception;
+                    }
+
+                    UnregisterPendingAfterFeature(feature);
                 }
             }
             finally

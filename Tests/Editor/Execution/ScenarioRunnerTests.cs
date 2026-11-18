@@ -70,6 +70,15 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
     }
 
+    /// <summary>Feature-level hook methods registered explicitly (no attributes), so assembly scans never pick them up.</summary>
+    class ExplicitFeatureHooks
+    {
+        public static List<string> Calls = new();
+        public void ThrowingBeforeFeature() => throw new InvalidOperationException("before-feature boom");
+        public void RecordingBeforeFeature() => Calls.Add("before-feature");
+        public void RecordingAfterFeature() => Calls.Add("after-feature");
+    }
+
     class ExplicitStepHooks
     {
         public static List<string> Calls = new();
@@ -112,6 +121,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             ExplicitStepHooks.Calls.Clear();
             ContextRecordingHooks.Log.Clear();
             MixedScopeHooks.Calls.Clear();
+            ExplicitFeatureHooks.Calls.Clear();
             PickleDiagnostics.Enabled = false;
         }
 
@@ -591,6 +601,105 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             ReportAccumulator.Drain();
 
             StringAssert.Contains(nameof(RecordingSteps) + "." + nameof(RecordingSteps.Three), thrown.StackTrace);
+        }
+
+        // ---- BeforeFeature/AfterFeature ----
+
+        [Test]
+        public void Run_WithAFeature_FiresBeforeFeatureOnlyOnTheFirstOfTwoScheduledScenarios()
+        {
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            feature.SetScheduledCount(2);
+            var hooks = new HookRegistry();
+            hooks.AddBeforeFeature(typeof(ExplicitFeatureHooks).GetMethod(nameof(ExplicitFeatureHooks.RecordingBeforeFeature)));
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", new[] { Step("step one") }), "F", Registry(), new ScenarioContainer(), hooks, feature));
+            Assert.AreEqual(new[] { "before-feature" }, ExplicitFeatureHooks.Calls);
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("two", new[] { Step("step one") }), "F", Registry(), new ScenarioContainer(), hooks, feature));
+            Assert.AreEqual(new[] { "before-feature" }, ExplicitFeatureHooks.Calls, "BeforeFeature must not run again for the second scenario");
+            ReportAccumulator.Drain();
+        }
+
+        [Test]
+        public void Run_WithAFeature_FiresAfterFeatureOnlyOnceTheLastOfTwoScheduledScenariosFinishes()
+        {
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            feature.SetScheduledCount(2);
+            var hooks = new HookRegistry();
+            hooks.AddAfterFeature(typeof(ExplicitFeatureHooks).GetMethod(nameof(ExplicitFeatureHooks.RecordingAfterFeature)));
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", new[] { Step("step one") }), "F", Registry(), new ScenarioContainer(), hooks, feature));
+            CollectionAssert.IsEmpty(ExplicitFeatureHooks.Calls);
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("two", new[] { Step("step one") }), "F", Registry(), new ScenarioContainer(), hooks, feature));
+            Assert.AreEqual(new[] { "after-feature" }, ExplicitFeatureHooks.Calls);
+            ReportAccumulator.Drain();
+        }
+
+        [Test]
+        public void Run_WithNoFeatureArgument_NeverFiresFeatureHooks_AndBehavesExactlyAsBefore()
+        {
+            var hooks = new HookRegistry();
+            hooks.AddBeforeFeature(typeof(ExplicitFeatureHooks).GetMethod(nameof(ExplicitFeatureHooks.RecordingBeforeFeature)));
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("t", new[] { Step("step one") }), "F", Registry(), new ScenarioContainer(), hooks));
+
+            CollectionAssert.IsEmpty(ExplicitFeatureHooks.Calls);
+            Assert.IsTrue(ReportAccumulator.Drain().Single().Passed);
+        }
+
+        [Test]
+        public void Run_WhenBeforeFeatureThrows_FailsOnlyTheTriggeringScenario_SkipsItsBeforeScenarioAndSteps_ButStillRunsAfterScenario()
+        {
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            feature.SetScheduledCount(1);
+            var hooks = new HookRegistry();
+            hooks.AddBeforeFeature(typeof(ExplicitFeatureHooks).GetMethod(nameof(ExplicitFeatureHooks.ThrowingBeforeFeature)));
+            hooks.AddAfterScenario(typeof(ExplicitHooks).GetMethod(nameof(ExplicitHooks.RecordingAfter)));
+
+            var thrown = Assert.Throws<InvalidOperationException>(() =>
+                RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("t", new[] { Step("step one") }), "F", Registry(), new ScenarioContainer(), hooks, feature)));
+
+            Assert.AreEqual("before-feature boom", thrown.Message);
+            CollectionAssert.IsEmpty(RecordingSteps.Calls, "BeforeScenario/steps must never run after a BeforeFeature failure");
+            Assert.AreEqual(new[] { "after" }, ExplicitHooks.Calls, "AfterScenario still runs");
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.IsFalse(recorded.Passed);
+            StringAssert.StartsWith("[BeforeFeature] ExplicitFeatureHooks.ThrowingBeforeFeature", recorded.Steps[0].StepText);
+        }
+
+        [Test]
+        public void Run_WhenAfterFeatureThrowsOnAnOtherwisePassingScenario_ItBecomesThatScenariosFailure()
+        {
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            feature.SetScheduledCount(1);
+            var hooks = new HookRegistry();
+            hooks.AddAfterFeature(typeof(ExplicitHooks).GetMethod(nameof(ExplicitHooks.ThrowingAfter))); // reuses the existing "after boom" fixture
+
+            var thrown = Assert.Throws<InvalidOperationException>(() =>
+                RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("t", new[] { Step("step one") }), "F", Registry(), new ScenarioContainer(), hooks, feature)));
+
+            Assert.AreEqual("after boom", thrown.Message);
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.IsFalse(recorded.Passed);
+            Assert.IsTrue(recorded.Steps[0].Passed, "the step itself passed");
+            StringAssert.StartsWith("[AfterFeature] ExplicitHooks.ThrowingAfter", recorded.Steps[1].StepText);
+        }
+
+        [Test]
+        public void Run_FeatureHooks_AreScopedByTheFeaturesOwnTags_NotTheScenarios()
+        {
+            var feature = new PickleFeatureRun("F", GetType().Assembly, new[] { "slow" });
+            feature.SetScheduledCount(1);
+            var hooks = new HookRegistry();
+            hooks.AddBeforeFeature(typeof(ExplicitFeatureHooks).GetMethod(nameof(ExplicitFeatureHooks.RecordingBeforeFeature)), new[] { "slow" });
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") }, new[] { "ui" }); // scenario tags are irrelevant here
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks, feature));
+
+            Assert.AreEqual(new[] { "before-feature" }, ExplicitFeatureHooks.Calls);
+            ReportAccumulator.Drain();
         }
 
         // ---- diagnostic logging (PickleDiagnostics.Enabled) ----
