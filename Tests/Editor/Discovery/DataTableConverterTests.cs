@@ -113,6 +113,31 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         }
 
         [Test]
+        public void ToList_ATableColumnOverride_WithNoMatchingHeaderAtAll_IsLeftAtItsDefault()
+        {
+            var table = new PickleDataTable(new[]
+            {
+                new[] { "name" },
+                new[] { "sword" },
+            });
+
+            Assert.AreEqual(0, table.ToList<ItemWithOverride>()[0].Amount);
+        }
+
+        [Test]
+        public void ToList_ATableColumnOverride_ReplacesThePropertysOwnNameRatherThanAddingToIt()
+        {
+            // [TableColumn("qty")] on Amount means "amount" no longer matches it - only "qty" does.
+            var table = new PickleDataTable(new[]
+            {
+                new[] { "amount" },
+                new[] { "5" },
+            });
+
+            Assert.AreEqual(0, table.ToList<ItemWithOverride>()[0].Amount);
+        }
+
+        [Test]
         public void ToList_OnlyAHeaderRow_ReturnsAnEmptyList()
         {
             var table = new PickleDataTable(new[] { new[] { "name", "qty" } });
