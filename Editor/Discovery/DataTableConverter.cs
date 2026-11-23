@@ -56,6 +56,35 @@ namespace HamerSoft.Pickle.Editor.Discovery
             return result;
         }
 
+        /// <summary>
+        /// Converts a two-column table (no header row - every row is a <c>(key, value)</c> pair) to one
+        /// <typeparamref name="T"/> instance. Each row's first column matches a property the same way
+        /// <see cref="ToList{T}"/>'s headers do - an unmatched key is ignored, an unmatched property is left at
+        /// its default value. Throws <see cref="PickleDataTableConversionException"/> if the table isn't exactly
+        /// two columns wide.
+        /// </summary>
+        public static T ToObject<T>(this PickleDataTable table) where T : new()
+        {
+            if (table.Rows.Count == 0 || table.Rows[0].Count != 2)
+                throw new PickleDataTableConversionException(
+                    $"ToObject<{typeof(T).Name}> requires a two-column table; got {(table.Rows.Count == 0 ? 0 : table.Rows[0].Count)} column(s).");
+
+            var properties = PropertiesByNormalizedName<T>();
+            var instance = new T();
+            for (var row = 0; row < table.Rows.Count; row++)
+            {
+                if (table.Rows[row].Count != 2)
+                    throw new PickleDataTableConversionException(
+                        $"ToObject<{typeof(T).Name}>: row {row} has {table.Rows[row].Count} cell(s), expected 2.");
+
+                var key = table.Rows[row][0];
+                if (!properties.TryGetValue(Normalize(key), out var property))
+                    continue;
+                AssignCell(instance, property, table.Rows[row][1], row, key);
+            }
+            return instance;
+        }
+
         private static string Normalize(string text) => text.Replace(" ", "").Replace("_", "").ToLowerInvariant();
 
         private static Dictionary<string, PropertyInfo> PropertiesByNormalizedName<T>()

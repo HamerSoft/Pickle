@@ -16,6 +16,12 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         [TableColumn("qty")] public int Amount { get; set; }
     }
 
+    class Settings
+    {
+        public int Volume { get; set; }
+        public string Difficulty { get; set; }
+    }
+
     public class DataTableConverterTests
     {
         [Test]
@@ -120,6 +126,51 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             var ex = Assert.Throws<PickleDataTableConversionException>(() => table.ToList<InventoryItem>());
             StringAssert.Contains("not-a-number", ex.Message);
             StringAssert.Contains("Qty", ex.Message);
+        }
+
+        [Test]
+        public void ToObject_ATwoColumnTable_PopulatesOneInstance()
+        {
+            var table = new PickleDataTable(new[]
+            {
+                new[] { "volume", "80" },
+                new[] { "difficulty", "hard" },
+            });
+
+            var settings = table.ToObject<Settings>();
+
+            Assert.AreEqual(80, settings.Volume);
+            Assert.AreEqual("hard", settings.Difficulty);
+        }
+
+        [Test]
+        public void ToObject_AnUnrecognizedKey_IsIgnored()
+        {
+            var table = new PickleDataTable(new[]
+            {
+                new[] { "volume", "80" },
+                new[] { "unknown-key", "x" },
+            });
+
+            Assert.AreEqual(80, table.ToObject<Settings>().Volume);
+        }
+
+        [TestCase(1)]
+        [TestCase(3)]
+        public void ToObject_ATableWithoutExactlyTwoColumns_Throws(int columnCount)
+        {
+            var row = new string[columnCount];
+            for (var i = 0; i < columnCount; i++) row[i] = $"c{i}";
+            var table = new PickleDataTable(new[] { row });
+
+            Assert.Throws<PickleDataTableConversionException>(() => table.ToObject<Settings>());
+        }
+
+        [Test]
+        public void ToObject_AnEmptyTable_Throws()
+        {
+            var table = new PickleDataTable(new string[0][]);
+            Assert.Throws<PickleDataTableConversionException>(() => table.ToObject<Settings>());
         }
     }
 }
