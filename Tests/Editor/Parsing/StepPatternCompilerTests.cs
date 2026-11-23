@@ -1,3 +1,5 @@
+using System;
+using System.Reflection.Emit;
 using HamerSoft.Pickle.Editor.Parsing;
 using NUnit.Framework;
 #if UNITY_7000_0_OR_NEWER
@@ -201,6 +203,20 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
 
             Assert.Throws<PickleParameterTypeConflictException>(() =>
                 StepPatternCompiler.TryGetConverterForType(typeof(Widget), typeof(StepPatternCompilerTests).Assembly, out _));
+        }
+
+        [Test]
+        public void Register_ASourceDelegateWithNoDeclaringType_DoesNotThrow()
+        {
+            // MethodInfo.DeclaringType is documented to return null for a dynamic method with no owning type -
+            // Register must not blindly dereference it when deriving the registration's source assembly.
+            var method = new DynamicMethod("AnonymousConverter", typeof(object), new[] { typeof(string) });
+            var il = method.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ret);
+            var converter = (Func<string, object>)method.CreateDelegate(typeof(Func<string, object>));
+
+            Assert.DoesNotThrow(() => StepPatternCompiler.Register("widget", "x", converter, converter, typeof(Widget)));
         }
 
 #if UNITY_7000_0_OR_NEWER

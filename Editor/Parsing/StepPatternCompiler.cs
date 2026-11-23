@@ -60,9 +60,14 @@ namespace HamerSoft.Pickle.Editor.Parsing
         /// <c>(name, pattern, source)</c> is a silent no-op; registering a built-in name, or a different pattern
         /// or source under an already-taken name, throws <see cref="PickleParameterTypeConflictException"/>.
         /// <paramref name="returnType"/> is the converter's real .NET return type, for <see cref="TryGetConverterForType"/>'s
-        /// lookup - omitted, it defaults to <see cref="object"/>, matching every call site that doesn't care.</summary>
-        internal static void Register(string name, string pattern, Func<string, object> converter, object source, Type returnType = null) =>
-            _registry.Register(name, pattern, converter, source, returnType);
+        /// lookup - omitted, it defaults to <see cref="object"/>, matching every call site that doesn't care.
+        /// <paramref name="sourceAssembly"/> overrides the assembly <see cref="TryGetConverterForType"/> scopes
+        /// this registration to - omitted, it's derived from <paramref name="source"/>, which is enough for the
+        /// attribute path (a <see cref="MethodInfo"/>) but not for the static-call path, where the registering
+        /// assembly and the converter delegate's own declaring assembly can differ (e.g. a method-group
+        /// reference to a framework method).</summary>
+        internal static void Register(string name, string pattern, Func<string, object> converter, object source, Type returnType = null, Assembly sourceAssembly = null) =>
+            _registry.Register(name, pattern, converter, source, returnType, sourceAssembly);
 
         /// <summary>Looks up the converter registered for <paramref name="name"/>, if any.</summary>
         internal static bool TryGetConverter(string name, out Func<string, object> converter) =>
@@ -185,20 +190,23 @@ namespace HamerSoft.Pickle.Editor.Parsing
             public IEnumerable<IParameterType> GetParameterTypes() => _parameterTypes;
 
             /// <summary>
-            /// The assembly a registration "came from": the attribute path always passes the attributed
-            /// <see cref="MethodInfo"/>, the static-call path (<see cref="HamerSoft.Pickle.Editor.Discovery.ParameterTypes.Register{T}"/>)
-            /// always passes the original converter delegate (per the idempotency rule below) - either way, the
-            /// declaring type's assembly is where the converter's own code lives. Any other <paramref name="source"/>
-            /// (e.g. a raw test fixture object) falls back to its own runtime type's assembly.
+            /// The assembly a registration "came from", used only when the caller doesn't already know it and
+            /// pass it explicitly (<paramref name="sourceAssembly"/> on <see cref="Register"/>): the attribute
+            /// path always passes the attributed <see cref="MethodInfo"/>, whose declaring type's assembly is
+            /// where the converter's own code lives. A <see cref="Delegate"/>'s <see cref="MethodInfo.DeclaringType"/>
+            /// is documented to be <c>null</c> for a dynamic method with no owning type - falling back to the
+            /// method's <see cref="MethodInfo.Module"/> (always non-null) avoids dereferencing that. Any other
+            /// <paramref name="source"/> (e.g. a raw test fixture object) falls back to its own runtime type's
+            /// assembly.
             /// </summary>
             private static Assembly SourceAssemblyOf(object source) => source switch
             {
-                MethodInfo mi => mi.DeclaringType.Assembly,
-                Delegate d => d.Method.DeclaringType.Assembly,
+                MethodInfo mi => mi.DeclaringType?.Assembly ?? mi.Module.Assembly,
+                Delegate d => d.Method.DeclaringType?.Assembly ?? d.Method.Module.Assembly,
                 _ => source.GetType().Assembly,
             };
 
-            public void Register(string name, string pattern, Func<string, object> converter, object source, Type returnType = null)
+            public void Register(string name, string pattern, Func<string, object> converter, object source, Type returnType = null, Assembly sourceAssembly = null)
             {
                 if (_builtInNames.Contains(name))
                     throw new PickleParameterTypeConflictException(
@@ -214,7 +222,7 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 }
 
                 var resolvedReturnType = returnType ?? typeof(object);
-                _custom[name] = (pattern, converter, source, resolvedReturnType, SourceAssemblyOf(source));
+                _custom[name] = (pattern, converter, source, resolvedReturnType, sourceAssembly ?? SourceAssemblyOf(source));
                 _parameterTypes.Add(new BuiltInParameterType(name, new[] { pattern }, resolvedReturnType, useForSnippets: false));
             }
 
