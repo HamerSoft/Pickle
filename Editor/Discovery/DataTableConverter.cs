@@ -44,14 +44,17 @@ namespace HamerSoft.Pickle.Editor.Discovery
                     throw new PickleDataTableConversionException(
                         $"ToList<{typeof(T).Name}>: row {row} has {table.Rows[row].Count} cell(s), expected {headers.Count} to match the header row.");
 
-                var instance = new T();
+                // Boxed once and mutated through that same boxed reference - when T is a struct, assigning to a
+                // `T instance` parameter would copy it, and PropertyInfo.SetValue on that copy would be lost the
+                // moment the method returns.
+                object instance = new T();
                 for (var col = 0; col < headers.Count; col++)
                 {
                     if (!properties.TryGetValue(Normalize(headers[col]), out var property))
                         continue;
-                    AssignCell(instance, property, table.Rows[row][col], row, headers[col]);
+                    AssignCell<T>(instance, property, table.Rows[row][col], row, headers[col]);
                 }
-                result.Add(instance);
+                result.Add((T)instance);
             }
             return result;
         }
@@ -70,7 +73,7 @@ namespace HamerSoft.Pickle.Editor.Discovery
                     $"ToObject<{typeof(T).Name}> requires a two-column table; got {(table.Rows.Count == 0 ? 0 : table.Rows[0].Count)} column(s).");
 
             var properties = PropertiesByNormalizedName<T>();
-            var instance = new T();
+            object instance = new T();
             for (var row = 0; row < table.Rows.Count; row++)
             {
                 if (table.Rows[row].Count != 2)
@@ -80,9 +83,9 @@ namespace HamerSoft.Pickle.Editor.Discovery
                 var key = table.Rows[row][0];
                 if (!properties.TryGetValue(Normalize(key), out var property))
                     continue;
-                AssignCell(instance, property, table.Rows[row][1], row, key);
+                AssignCell<T>(instance, property, table.Rows[row][1], row, key);
             }
-            return instance;
+            return (T)instance;
         }
 
         private static string Normalize(string text) => text.Replace(" ", "").Replace("_", "").ToLowerInvariant();
@@ -92,7 +95,7 @@ namespace HamerSoft.Pickle.Editor.Discovery
             var map = new Dictionary<string, PropertyInfo>();
             foreach (var property in typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance))
             {
-                if (property.GetSetMethod() == null)
+                if (property.GetSetMethod() == null || property.GetIndexParameters().Length > 0)
                     continue;
                 var explicitName = property.GetCustomAttribute<TableColumnAttribute>()?.Name;
                 map[Normalize(explicitName ?? property.Name)] = property;
@@ -100,31 +103,57 @@ namespace HamerSoft.Pickle.Editor.Discovery
             return map;
         }
 
-        private static void AssignCell<T>(T instance, PropertyInfo property, string raw, int rowIndex, string columnLabel)
+        private static void AssignCell<T>(object instance, PropertyInfo property, string raw, int rowIndex, string columnLabel)
         {
-            object value;
+            bool hasConverter;
+            Func<string, object> converter;
             try
             {
-                if (StepPatternCompiler.TryGetConverterForType(property.PropertyType, typeof(T).Assembly, out var converter))
+                hasConverter = StepPatternCompiler.TryGetConverterForType(property.PropertyType, typeof(T).Assembly, out converter);
+            }
+            catch (PickleParameterTypeConflictException e)
+            {
+                throw new PickleDataTableConversionException(
+                    $"row {rowIndex}, column \"{columnLabel}\" value \"{raw}\": {e.Message}");
+            }
+
+            object value;
+            if (hasConverter)
+            {
+                object converted;
+                try
                 {
-                    var converted = converter(raw);
+                    converted = converter(raw);
+                }
+                catch (Exception e)
+                {
+                    throw new PickleDataTableConversionException(
+                        $"row {rowIndex}, column \"{columnLabel}\" value \"{raw}\": the registered parameter type's converter threw for property {typeof(T).Name}.{property.Name}: {e.Message}");
+                }
+
+                try
+                {
                     value = property.PropertyType.IsInstanceOfType(converted)
                         ? converted
                         : Convert.ChangeType(converted, property.PropertyType, CultureInfo.InvariantCulture);
                 }
-                else
+                catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
+                {
+                    throw new PickleDataTableConversionException(
+                        $"row {rowIndex}, column \"{columnLabel}\" value \"{raw}\" could not convert to {property.PropertyType.Name} for property {typeof(T).Name}.{property.Name}: {e.Message}");
+                }
+            }
+            else
+            {
+                try
                 {
                     value = Convert.ChangeType(raw, property.PropertyType, CultureInfo.InvariantCulture);
                 }
-            }
-            catch (PickleParameterTypeConflictException e)
-            {
-                throw new PickleDataTableConversionException($"row {rowIndex}, column \"{columnLabel}\": {e.Message}");
-            }
-            catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
-            {
-                throw new PickleDataTableConversionException(
-                    $"row {rowIndex}, column \"{columnLabel}\" value \"{raw}\" could not convert to {property.PropertyType.Name} for property {typeof(T).Name}.{property.Name}: {e.Message}");
+                catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
+                {
+                    throw new PickleDataTableConversionException(
+                        $"row {rowIndex}, column \"{columnLabel}\" value \"{raw}\" could not convert to {property.PropertyType.Name} for property {typeof(T).Name}.{property.Name}: {e.Message}");
+                }
             }
             property.SetValue(instance, value);
         }

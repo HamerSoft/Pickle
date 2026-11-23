@@ -23,6 +23,23 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         public string Difficulty { get; set; }
     }
 
+    struct StructItem
+    {
+        public string Name { get; set; }
+        public int Qty { get; set; }
+    }
+
+    struct StructSettings
+    {
+        public int Volume { get; set; }
+    }
+
+    class ItemWithIndexer
+    {
+        public string Name { get; set; }
+        public int this[int i] { get => 0; set { } }
+    }
+
     public class DataTableConverterTests
     {
         [Test]
@@ -173,6 +190,41 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             var table = new PickleDataTable(new string[0][]);
             Assert.Throws<PickleDataTableConversionException>(() => table.ToObject<Settings>());
         }
+
+        [Test]
+        public void ToList_AStructT_AssignsCellsToTheReturnedStruct()
+        {
+            var table = new PickleDataTable(new[]
+            {
+                new[] { "name", "qty" },
+                new[] { "sword", "1" },
+            });
+
+            var items = table.ToList<StructItem>();
+
+            Assert.AreEqual("sword", items[0].Name);
+            Assert.AreEqual(1, items[0].Qty);
+        }
+
+        [Test]
+        public void ToObject_AStructT_AssignsCellsToTheReturnedStruct()
+        {
+            var table = new PickleDataTable(new[] { new[] { "volume", "80" } });
+
+            Assert.AreEqual(80, table.ToObject<StructSettings>().Volume);
+        }
+
+        [Test]
+        public void ToList_AHeaderMatchingAnIndexerName_IsIgnoredRatherThanCrashing()
+        {
+            var table = new PickleDataTable(new[]
+            {
+                new[] { "name", "item" },
+                new[] { "sword", "5" },
+            });
+
+            Assert.AreEqual("sword", table.ToList<ItemWithIndexer>()[0].Name);
+        }
     }
 
     enum Shade { Crimson, Jade }
@@ -220,6 +272,19 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
 
             var ex = Assert.Throws<PickleDataTableConversionException>(() => table.ToList<ShadedItem>());
             StringAssert.Contains("shade", ex.Message);
+            StringAssert.Contains("shade-two", ex.Message);
+            StringAssert.Contains("crimson", ex.Message, "the conflict message should carry the raw cell value, like every other conversion-failure message does");
+        }
+
+        [Test]
+        public void ToList_ARegisteredConverterThatThrows_WrapsItInPickleDataTableConversionException()
+        {
+            StepPatternCompiler.Register("shade", "crimson|jade", raw => throw new ArgumentException("not a real shade"), this, typeof(Shade));
+
+            var table = new PickleDataTable(new[] { new[] { "color" }, new[] { "crimson" } });
+
+            var ex = Assert.Throws<PickleDataTableConversionException>(() => table.ToList<ShadedItem>());
+            StringAssert.Contains("not a real shade", ex.Message);
         }
     }
 }
