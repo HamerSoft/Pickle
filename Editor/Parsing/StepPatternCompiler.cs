@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using CucumberExpressions;
 #if UNITY_7000_0_OR_NEWER
@@ -57,13 +58,21 @@ namespace HamerSoft.Pickle.Editor.Parsing
 
         /// <summary>Registers a custom Cucumber Expression parameter type. Re-registering the exact same
         /// <c>(name, pattern, source)</c> is a silent no-op; registering a built-in name, or a different pattern
-        /// or source under an already-taken name, throws <see cref="PickleParameterTypeConflictException"/>.</summary>
-        internal static void Register(string name, string pattern, Func<string, object> converter, object source) =>
-            _registry.Register(name, pattern, converter, source);
+        /// or source under an already-taken name, throws <see cref="PickleParameterTypeConflictException"/>.
+        /// <paramref name="returnType"/> is the converter's real .NET return type, for <see cref="TryGetConverterForType"/>'s
+        /// lookup - omitted, it defaults to <see cref="object"/>, matching every call site that doesn't care.</summary>
+        internal static void Register(string name, string pattern, Func<string, object> converter, object source, Type returnType = null) =>
+            _registry.Register(name, pattern, converter, source, returnType);
 
         /// <summary>Looks up the converter registered for <paramref name="name"/>, if any.</summary>
         internal static bool TryGetConverter(string name, out Func<string, object> converter) =>
             _registry.TryGetConverter(name, out converter);
+
+        /// <summary>Looks up the one custom converter, registered from <paramref name="scopeAssembly"/>, whose
+        /// return type is <paramref name="target"/>. <c>false</c> when none match; throws
+        /// <see cref="PickleParameterTypeConflictException"/> when more than one does.</summary>
+        internal static bool TryGetConverterForType(Type target, Assembly scopeAssembly, out Func<string, object> converter) =>
+            _registry.TryGetConverterForType(target, scopeAssembly, out converter);
 
         /// <summary>Removes the named custom registration, if present. Safe to call when it is absent.</summary>
         internal static void Unregister(string name) => _registry.Unregister(name);
@@ -167,15 +176,29 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 ParameterTypeConstants.StringParameterName,
             };
 
-            private readonly Dictionary<string, (string Pattern, Func<string, object> Converter, object Source)> _custom =
-                new Dictionary<string, (string Pattern, Func<string, object> Converter, object Source)>();
+            private readonly Dictionary<string, (string Pattern, Func<string, object> Converter, object Source, Type ReturnType, Assembly SourceAssembly)> _custom =
+                new Dictionary<string, (string Pattern, Func<string, object> Converter, object Source, Type ReturnType, Assembly SourceAssembly)>();
 
             public IParameterType LookupByTypeName(string name) =>
                 _parameterTypes.FirstOrDefault(t => t.Name == name);
 
             public IEnumerable<IParameterType> GetParameterTypes() => _parameterTypes;
 
-            public void Register(string name, string pattern, Func<string, object> converter, object source)
+            /// <summary>
+            /// The assembly a registration "came from": the attribute path always passes the attributed
+            /// <see cref="MethodInfo"/>, the static-call path (<see cref="HamerSoft.Pickle.Editor.Discovery.ParameterTypes.Register{T}"/>)
+            /// always passes the original converter delegate (per the idempotency rule below) - either way, the
+            /// declaring type's assembly is where the converter's own code lives. Any other <paramref name="source"/>
+            /// (e.g. a raw test fixture object) falls back to its own runtime type's assembly.
+            /// </summary>
+            private static Assembly SourceAssemblyOf(object source) => source switch
+            {
+                MethodInfo mi => mi.DeclaringType.Assembly,
+                Delegate d => d.Method.DeclaringType.Assembly,
+                _ => source.GetType().Assembly,
+            };
+
+            public void Register(string name, string pattern, Func<string, object> converter, object source, Type returnType = null)
             {
                 if (_builtInNames.Contains(name))
                     throw new PickleParameterTypeConflictException(
@@ -190,8 +213,9 @@ namespace HamerSoft.Pickle.Editor.Parsing
                         $"A different parameter type is already registered under the name '{name}'.");
                 }
 
-                _custom[name] = (pattern, converter, source);
-                _parameterTypes.Add(new BuiltInParameterType(name, new[] { pattern }, typeof(object), useForSnippets: false));
+                var resolvedReturnType = returnType ?? typeof(object);
+                _custom[name] = (pattern, converter, source, resolvedReturnType, SourceAssemblyOf(source));
+                _parameterTypes.Add(new BuiltInParameterType(name, new[] { pattern }, resolvedReturnType, useForSnippets: false));
             }
 
             public bool TryGetConverter(string name, out Func<string, object> converter)
@@ -204,6 +228,24 @@ namespace HamerSoft.Pickle.Editor.Parsing
 
                 converter = null;
                 return false;
+            }
+
+            public bool TryGetConverterForType(Type target, Assembly scopeAssembly, out Func<string, object> converter)
+            {
+                var matches = _custom.Where(kv => kv.Value.ReturnType == target && kv.Value.SourceAssembly == scopeAssembly).ToList();
+                if (matches.Count == 0)
+                {
+                    converter = null;
+                    return false;
+                }
+                if (matches.Count == 1)
+                {
+                    converter = matches[0].Value.Converter;
+                    return true;
+                }
+
+                throw new PickleParameterTypeConflictException(
+                    $"Multiple custom parameter types registered from assembly '{scopeAssembly.GetName().Name}' return '{target.Name}': {string.Join(", ", matches.Select(m => m.Key))}.");
             }
 
             public void Unregister(string name)
