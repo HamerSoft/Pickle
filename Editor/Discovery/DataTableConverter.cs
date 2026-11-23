@@ -105,7 +105,21 @@ namespace HamerSoft.Pickle.Editor.Discovery
             object value;
             try
             {
-                value = Convert.ChangeType(raw, property.PropertyType, CultureInfo.InvariantCulture);
+                if (StepPatternCompiler.TryGetConverterForType(property.PropertyType, typeof(T).Assembly, out var converter))
+                {
+                    var converted = converter(raw);
+                    value = property.PropertyType.IsInstanceOfType(converted)
+                        ? converted
+                        : Convert.ChangeType(converted, property.PropertyType, CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    value = Convert.ChangeType(raw, property.PropertyType, CultureInfo.InvariantCulture);
+                }
+            }
+            catch (PickleParameterTypeConflictException e)
+            {
+                throw new PickleDataTableConversionException($"row {rowIndex}, column \"{columnLabel}\": {e.Message}");
             }
             catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
             {

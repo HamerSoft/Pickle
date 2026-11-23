@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Parsing;
@@ -171,6 +172,54 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         {
             var table = new PickleDataTable(new string[0][]);
             Assert.Throws<PickleDataTableConversionException>(() => table.ToObject<Settings>());
+        }
+    }
+
+    enum Shade { Crimson, Jade }
+
+    class ShadedItem
+    {
+        public Shade Color { get; set; }
+    }
+
+    public class DataTableConverterCustomConverterTests
+    {
+        [TearDown]
+        public void TearDown()
+        {
+            StepPatternCompiler.Unregister("shade");
+            StepPatternCompiler.Unregister("shade-two");
+        }
+
+        [Test]
+        public void ToList_APropertyType_UsesARegisteredCustomConverterFromTsOwnAssembly()
+        {
+            StepPatternCompiler.Register("shade", "crimson|jade", raw => Enum.Parse(typeof(Shade), raw, ignoreCase: true), this, typeof(Shade));
+
+            var table = new PickleDataTable(new[] { new[] { "color" }, new[] { "crimson" } });
+
+            Assert.AreEqual(Shade.Crimson, table.ToList<ShadedItem>()[0].Color);
+        }
+
+        [Test]
+        public void ToList_NoRegisteredConverterForThePropertyType_FallsBackToChangeTypeAndFailsLikeAnyUnregisteredEnum()
+        {
+            // Convert.ChangeType has no enum support - without a registered converter this must fail exactly
+            // as ArgumentExtractor already does for an unregistered enum parameter.
+            var table = new PickleDataTable(new[] { new[] { "color" }, new[] { "crimson" } });
+            Assert.Throws<PickleDataTableConversionException>(() => table.ToList<ShadedItem>());
+        }
+
+        [Test]
+        public void ToList_TwoCustomConvertersInTsOwnAssemblyReturningTheSameType_ThrowsNamingTheConflict()
+        {
+            StepPatternCompiler.Register("shade", "crimson|jade", raw => Enum.Parse(typeof(Shade), raw, ignoreCase: true), this, typeof(Shade));
+            StepPatternCompiler.Register("shade-two", "crimson|jade", raw => Enum.Parse(typeof(Shade), raw, ignoreCase: true), this, typeof(Shade));
+
+            var table = new PickleDataTable(new[] { new[] { "color" }, new[] { "crimson" } });
+
+            var ex = Assert.Throws<PickleDataTableConversionException>(() => table.ToList<ShadedItem>());
+            StringAssert.Contains("shade", ex.Message);
         }
     }
 }
