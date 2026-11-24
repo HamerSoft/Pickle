@@ -2,6 +2,9 @@
 title: Add hook ordering control
 reporter: Ruben Hamers
 priority: medium
+links:
+    - type: relates-to
+      card: support-tag-expressions-for-hooks-and-filters
 ---
 
 ## Behaviour
