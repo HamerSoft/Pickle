@@ -134,7 +134,7 @@ namespace HamerSoft.Pickle.Editor.Discovery
                     throw new PickleParameterTypeShapeException(
                         $"[ParameterType(\"{attribute.Name}\")] method '{method.Name}' must not return void.");
 
-                StepPatternCompiler.Register(attribute.Name, attribute.Pattern, raw => InvokeConverter(method, raw), method);
+                StepPatternCompiler.Register(attribute.Name, attribute.Pattern, raw => InvokeConverter(method, raw), method, method.ReturnType);
             }
             catch (Exception e)
             {
@@ -185,6 +185,9 @@ namespace HamerSoft.Pickle.Editor.Discovery
         /// the registry without it.
         /// </remarks>
         public static void Register<T>(string name, string pattern, Func<string, T> converter) =>
-            StepPatternCompiler.Register(name, pattern, raw => (object)converter(raw), converter);
+            // The registering assembly - not necessarily where converter's own target method is declared (e.g. a
+            // method-group reference to a framework method, such as Guid.Parse) - is what DataTableConverter's
+            // per-T-assembly reuse scoping needs; GetCallingAssembly() is this method's caller, reliably.
+            StepPatternCompiler.Register(name, pattern, raw => (object)converter(raw), converter, typeof(T), Assembly.GetCallingAssembly());
     }
 }

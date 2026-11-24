@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Parsing;
@@ -32,7 +33,11 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
     public class ParameterTypeRegistryTests
     {
         [TearDown]
-        public void TearDown() => StepPatternCompiler.Unregister("gadget");
+        public void TearDown()
+        {
+            StepPatternCompiler.Unregister("gadget");
+            StepPatternCompiler.Unregister("guid");
+        }
 
         [Test]
         public void ScanType_AValidParameterTypeMethod_RegistersItWithStepPatternCompiler()
@@ -101,6 +106,19 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             var registry = new ParameterTypeRegistry();
             Assert.DoesNotThrow(() => registry.ScanType(typeof(BuiltInNameParameterTypeSteps)));
             Assert.IsTrue(registry.InvalidDefinitions.Any(d => d.Name == "int"));
+        }
+
+        [Test]
+        public void ParameterTypesRegister_AMethodGroupReferencingAFrameworkMethod_IsScopedToTheCallingAssembly()
+        {
+            // Guid.Parse's own declaring type (System.Guid) lives in a framework assembly, not this test
+            // assembly - scoping must be keyed on who called Register<T>, not on where the passed-in delegate's
+            // target method happens to be declared, or this (very natural) registration style could never be
+            // reused by a DataTableConverter.ToList<T>/ToObject<T> whose T lives in this same test assembly.
+            ParameterTypes.Register<Guid>("guid", @"[0-9a-fA-F-]+", Guid.Parse);
+
+            Assert.IsTrue(StepPatternCompiler.TryGetConverterForType(typeof(Guid), typeof(ParameterTypeRegistryTests).Assembly, out var converter));
+            Assert.AreEqual(Guid.Parse("11111111-1111-1111-1111-111111111111"), converter("11111111-1111-1111-1111-111111111111"));
         }
 
         [Test]

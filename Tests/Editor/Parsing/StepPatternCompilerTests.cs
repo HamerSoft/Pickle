@@ -1,3 +1,5 @@
+using System;
+using System.Reflection.Emit;
 using HamerSoft.Pickle.Editor.Parsing;
 using NUnit.Framework;
 #if UNITY_7000_0_OR_NEWER
@@ -7,10 +9,17 @@ using HamerSoft.Pickle.Editor.Discovery;
 
 namespace HamerSoft.Pickle.Tests.Editor.Parsing
 {
+    class Widget { }
+    class Gadget { }
+
     public class StepPatternCompilerTests
     {
         [TearDown]
-        public void TearDown() => StepPatternCompiler.Unregister("widget");
+        public void TearDown()
+        {
+            StepPatternCompiler.Unregister("widget");
+            StepPatternCompiler.Unregister("widget-two");
+        }
 
         [Test]
         public void Compile_RawRegex_WhenPatternStartsWithCaret()
@@ -145,6 +154,69 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
             StepPatternCompiler.Register("widget", "red|green|blue", raw => raw, new object());
             StepPatternCompiler.Unregister("widget");
             Assert.IsFalse(StepPatternCompiler.TryGetConverter("widget", out _));
+        }
+
+        [Test]
+        public void Register_WithAReturnType_StoresItOnTheRegisteredParameterType()
+        {
+            StepPatternCompiler.Register("widget", "red|green|blue", raw => raw, new object(), typeof(Widget));
+            Assert.AreEqual(typeof(Widget), StepPatternCompiler.Registry.LookupByTypeName("widget").ParameterType);
+        }
+
+        [Test]
+        public void Register_WithNoReturnType_DefaultsToObject()
+        {
+            StepPatternCompiler.Register("widget", "red|green|blue", raw => raw, new object());
+            Assert.AreEqual(typeof(object), StepPatternCompiler.Registry.LookupByTypeName("widget").ParameterType);
+        }
+
+        [Test]
+        public void TryGetConverterForType_OneMatchInScope_ReturnsItsConverter()
+        {
+            StepPatternCompiler.Register("widget", "red|green|blue", raw => raw.ToUpperInvariant(), this, typeof(Widget));
+            Assert.IsTrue(StepPatternCompiler.TryGetConverterForType(typeof(Widget), typeof(StepPatternCompilerTests).Assembly, out var converter));
+            Assert.AreEqual("RED", converter("red"));
+        }
+
+        [Test]
+        public void TryGetConverterForType_NoMatch_ReturnsFalse()
+        {
+            Assert.IsFalse(StepPatternCompiler.TryGetConverterForType(typeof(Gadget), typeof(StepPatternCompilerTests).Assembly, out _));
+        }
+
+        [Test]
+        public void TryGetConverterForType_AMatchFromADifferentAssembly_IsIgnored()
+        {
+            // A source whose declaring type lives in the main Editor assembly, not this test assembly.
+            var editorAssemblySource = typeof(StepPatternCompiler).GetMethod(nameof(StepPatternCompiler.Compile));
+            StepPatternCompiler.Register("widget", "red|green|blue", raw => raw, editorAssemblySource, typeof(Widget));
+
+            Assert.IsFalse(StepPatternCompiler.TryGetConverterForType(typeof(Widget), typeof(StepPatternCompilerTests).Assembly, out _),
+                "a converter registered from a different assembly must not satisfy a lookup scoped to this one");
+        }
+
+        [Test]
+        public void TryGetConverterForType_TwoMatchesInTheSameScope_Throws()
+        {
+            StepPatternCompiler.Register("widget", "a", raw => raw, this, typeof(Widget));
+            StepPatternCompiler.Register("widget-two", "b", raw => raw, this, typeof(Widget));
+
+            Assert.Throws<PickleParameterTypeConflictException>(() =>
+                StepPatternCompiler.TryGetConverterForType(typeof(Widget), typeof(StepPatternCompilerTests).Assembly, out _));
+        }
+
+        [Test]
+        public void Register_ASourceDelegateWithNoDeclaringType_DoesNotThrow()
+        {
+            // MethodInfo.DeclaringType is documented to return null for a dynamic method with no owning type -
+            // Register must not blindly dereference it when deriving the registration's source assembly.
+            var method = new DynamicMethod("AnonymousConverter", typeof(object), new[] { typeof(string) });
+            var il = method.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ret);
+            var converter = (Func<string, object>)method.CreateDelegate(typeof(Func<string, object>));
+
+            Assert.DoesNotThrow(() => StepPatternCompiler.Register("widget", "x", converter, converter, typeof(Widget)));
         }
 
 #if UNITY_7000_0_OR_NEWER

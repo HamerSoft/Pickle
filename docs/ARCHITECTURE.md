@@ -87,6 +87,12 @@ and falls back to `Convert.ChangeType` for built-ins and raw-regex captures. See
   -string `string` parameter when the method declares one. Only `{string}` captures are unquoted
   (surrounding `"`/`'` stripped, escaped quotes unescaped) — a raw-regex or `{word}` capture keeps
   exactly what it matched.
+- **`DataTableConverter`** provides `ToList<T>`/`ToObject<T>` extension methods on
+  `PickleDataTable`, called manually from a step method's body (`ArgumentExtractor` itself is
+  untouched). Column/key text matches a property by name — case/underscore/space-insensitive, or
+  `[TableColumn]` override — and a cell reuses a registered custom parameter-type converter when
+  exactly one such converter, registered from `T`'s own assembly, returns the property's type;
+  otherwise `Convert.ChangeType`, identically to `ArgumentExtractor`. See ADR 0018.
 - **`ScenarioContainer`** is a constructor-injection DI container scoped to one scenario: a fresh
   instance per scenario, so state is shared between a scenario's steps/hooks but never leaks across
   scenarios. It self-registers (`Resolve(typeof(ScenarioContainer))` returns the container itself,
