@@ -1,6 +1,8 @@
 ---
 title: Auto-convert enums nullable types and Guid in step arguments
 reporter: Ruben Hamers
+labels:
+    - group-2-parameter-types-and-table-conversion
 priority: medium
 ---
 
