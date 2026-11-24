@@ -2,6 +2,9 @@
 title: Handle feature-less feature files gracefully
 reporter: Ruben Hamers
 priority: low
+links:
+    - type: relates-to
+      card: preserve-doc-string-media-type
 ---
 
 ## Behaviour
