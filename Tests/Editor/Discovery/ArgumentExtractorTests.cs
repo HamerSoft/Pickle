@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using HamerSoft.Pickle.Editor.Discovery;
@@ -10,6 +11,22 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
     enum Hue { Red, Green, Blue }
 
     enum DoorState { Open, Closed, Locked }
+
+    class CrateLine
+    {
+        public string Name { get; set; }
+        public int Qty { get; set; }
+    }
+
+    class ArenaConfig
+    {
+        public int Rounds { get; set; }
+    }
+
+    class NoParameterlessCtor
+    {
+        public NoParameterlessCtor(int seed) { }
+    }
 
     class QuotedFixtureSteps
     {
@@ -50,6 +67,9 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             public void GivenDoorState(DoorState state) { }
             public void GivenOptionalAge(int? age) { }
             public void GivenTicketId(Guid id) { }
+            public void GivenCrateList(string source, List<CrateLine> items) { }
+            public void GivenArenaConfig(string name, ArenaConfig config) { }
+            public void GivenNoCtorList(string source, List<NoParameterlessCtor> items) { }
         }
 
         [SetUp]
@@ -279,6 +299,61 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             var args = ArgumentExtractor.Extract(binding,
                 new PickleStep("Given", "the ticket id is 3fa85f64-5717-4562-b3fc-2c963f66afa6", null, null));
             Assert.AreEqual(Guid.Parse("3fa85f64-5717-4562-b3fc-2c963f66afa6"), args[0]);
+        }
+
+        [Test]
+        public void Extract_AListTrailingParameter_AutoBindsTheStepTableViaToList()
+        {
+            var binding = MakeBinding(@"a crate of (.*)", nameof(FakeSteps.GivenCrateList));
+            var table = new PickleDataTable(new[] { new[] { "name", "qty" }, new[] { "sword", "1" } });
+            var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "a crate of goods", table, null));
+            Assert.AreEqual("goods", args[0]);
+            var items = (List<CrateLine>)args[1];
+            Assert.AreEqual(1, items.Count);
+            Assert.AreEqual("sword", items[0].Name);
+        }
+
+        [Test]
+        public void Extract_AClassTrailingParameter_AutoBindsTheStepTableViaToObject()
+        {
+            var binding = MakeBinding(@"an arena named (.*)", nameof(FakeSteps.GivenArenaConfig));
+            var table = new PickleDataTable(new[] { new[] { "rounds", "3" } });
+            var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "an arena named Colosseum", table, null));
+            Assert.AreEqual("Colosseum", args[0]);
+            Assert.AreEqual(3, ((ArenaConfig)args[1]).Rounds);
+        }
+
+        [Test]
+        public void Extract_AValueTypeTrailingParameter_WithATablePresent_StillThrowsTheCaptureCountMismatch()
+        {
+            // Regression guard: a bare value-type "trailing parameter" must never be treated as auto-bindable,
+            // even with a table present. Zero captures + one int parameter is exactly the shape that reaches
+            // the new IsAutoBindableTableType check (parameters.Length == captures.Count + 1); int isn't IsClass,
+            // so it must fall through to today's existing capture-count mismatch, table or not.
+            var binding = MakeBinding(@"^open the vault$", nameof(FakeSteps.GivenGold));
+            var table = new PickleDataTable(new[] { new[] { "x" } });
+            Assert.Throws<PickleStepArgumentMismatchException>(() =>
+                ArgumentExtractor.Extract(binding, new PickleStep("Given", "open the vault", table, null)));
+        }
+
+        [Test]
+        public void Extract_AListTrailingParameter_WhoseElementHasNoParameterlessConstructor_ThrowsNamingTheElementType()
+        {
+            var binding = MakeBinding(@"a crate of (.*)", nameof(FakeSteps.GivenNoCtorList));
+            var table = new PickleDataTable(new[] { new[] { "seed" }, new[] { "1" } });
+            var ex = Assert.Throws<PickleStepArgumentMismatchException>(() =>
+                ArgumentExtractor.Extract(binding, new PickleStep("Given", "a crate of goods", table, null)));
+            StringAssert.Contains(nameof(NoParameterlessCtor), ex.Message);
+        }
+
+        [Test]
+        public void Extract_AutoBoundTable_APickleDataTableConversionException_SurfacesUnwrapped()
+        {
+            var binding = MakeBinding(@"a crate of (.*)", nameof(FakeSteps.GivenCrateList));
+            // header/data row cell-count mismatch -> DataTableConverter.ToList throws PickleDataTableConversionException
+            var table = new PickleDataTable(new[] { new[] { "name", "qty" }, new[] { "sword" } });
+            Assert.Throws<PickleDataTableConversionException>(() =>
+                ArgumentExtractor.Extract(binding, new PickleStep("Given", "a crate of goods", table, null)));
         }
     }
 }

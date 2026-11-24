@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using HamerSoft.Pickle.Editor.Parsing;
 
@@ -70,6 +72,11 @@ namespace HamerSoft.Pickle.Editor.Discovery
                     {
                         throw Mismatch(binding, step, "the method expects a doc string but the step has none");
                     }
+                }
+                else if (step.Table != null && IsAutoBindableTableType(last, out var listElementType))
+                {
+                    hasTrailing = true;
+                    trailing = BindTable(binding, step, last, listElementType, step.Table);
                 }
             }
 
@@ -161,6 +168,48 @@ namespace HamerSoft.Pickle.Editor.Discovery
             catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
             {
                 throw Mismatch(binding, step, $"could not convert captured value \"{raw}\" to {target.Name}: {e.Message}");
+            }
+        }
+
+        private static bool IsAutoBindableTableType(Type t, out Type listElementType)
+        {
+            listElementType = null;
+            if (t == typeof(PickleDataTable) || t == typeof(string) || t == typeof(object))
+                return false;
+            if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>))
+            {
+                listElementType = t.GetGenericArguments()[0];
+                return true;
+            }
+            return t.IsClass && !t.IsAbstract && t.GetConstructor(Type.EmptyTypes) != null;
+        }
+
+        private static object BindTable(StepBinding binding, PickleStep step, Type targetType, Type listElementType, PickleDataTable table)
+        {
+            var isList = listElementType != null;
+            var genericDefinition = typeof(DataTableConverter).GetMethod(
+                isList ? nameof(DataTableConverter.ToList) : nameof(DataTableConverter.ToObject));
+
+            MethodInfo method;
+            try
+            {
+                method = genericDefinition.MakeGenericMethod(isList ? listElementType : targetType);
+            }
+            catch (ArgumentException)
+            {
+                var badType = isList ? listElementType : targetType;
+                throw Mismatch(binding, step,
+                    $"the method expects a data table bound to {targetType.Name}, but {badType.Name} has no public parameterless constructor");
+            }
+
+            try
+            {
+                return method.Invoke(null, new object[] { table });
+            }
+            catch (TargetInvocationException e) when (e.InnerException != null)
+            {
+                ExceptionDispatchInfo.Capture(e.InnerException).Throw();
+                throw; // unreachable
             }
         }
 
