@@ -19,6 +19,18 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void Build_NeverSubstitutesPlaceholders_IntoFeatureLevelBackgroundSteps()
+        {
+            var feature = new PickleFeature("F", new[] { Step("the board shows <amount>") }, Array.Empty<PickleScenario>());
+            var scenario = OutlineScenario("the player has <amount> gold", columns: new[] { "amount" }, rows: new[] { Row("5") });
+
+            var cases = ScenarioStepListBuilder.Build(feature, scenario);
+
+            Assert.AreEqual("the board shows <amount>", cases[0].Steps[0].Text, "the Background step must stay literal");
+            Assert.AreEqual("the player has 5 gold", cases[0].Steps[1].Text, "the outline's own step must still substitute");
+        }
+
+        [Test]
         public void Build_OneCasePerExamplesRow_WithSubstitutedPlaceholders()
         {
             var scenario = OutlineScenario("the player has <amount> gold", columns: new[] { "amount" },
