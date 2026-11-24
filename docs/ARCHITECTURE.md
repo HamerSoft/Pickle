@@ -52,7 +52,8 @@ Pickle's own, deliberately thin document model (`PickleDocumentModel.cs`):
 - `PickleStep` — keyword, text, and an optional trailing `PickleDataTable` or doc-string.
 
 Step patterns are compiled by `StepPatternCompiler`, which decides per-pattern whether it is a raw
-regex or a Cucumber Expression (`{int}`, `{word}`, `{string}`, `{float}`, literal text, compiled via
+regex or a Cucumber Expression (`{int}`, `{word}`, `{string}`, `{float}`, `{long}`, `{double}`,
+`{byte}`, `{}` (anonymous, matches any text, resolves to `object`), literal text, compiled via
 the vendored `CucumberExpressions.dll`, with Pickle supplying its own `IParameterTypeRegistry` since
 the vendored library ships no default one). A pattern is treated as a raw regex if it starts with
 `^` or ends with `$` (the Cucumber/Reqnroll convention), or — having no `{param}` placeholder — uses
@@ -60,11 +61,13 @@ regex-only syntax (`\d`, `.*`, `(?:...)`, etc.) that a Cucumber Expression would
 regex is anchored at both ends if it isn't already, so it must match a step's full text exactly like
 a Cucumber Expression does.
 
-A consumer can also register a custom named parameter type, alongside the four built-ins, with its
+A consumer can also register a custom named parameter type, alongside the built-ins, with its
 own converter: either via a `[ParameterType(name, pattern)]` static method discovered by assembly
 scanning, or via `ParameterTypes.Register<T>(name, pattern, converter)`. Both feed the same registry
-inside `StepPatternCompiler`. `ArgumentExtractor` uses a registered converter for that type's capture,
-and falls back to `Convert.ChangeType` for built-ins and raw-regex captures. See ADR 0015.
+inside `StepPatternCompiler`. `ArgumentExtractor` uses a registered converter for that type's capture;
+for a built-in or raw-regex capture with none registered, it falls back to `ValueCoercion`, which
+converts `enum`/`Nullable<T>`/`Guid` directly and otherwise falls back to `Convert.ChangeType` (see
+ADR 0020). See ADR 0015, ADR 0021.
 
 ### Discovery (`Editor/Discovery`)
 
