@@ -88,8 +88,17 @@ private static bool IsAutoBindableTableType(Type t, out Type listElementType)
   additive, and every existing step keeps compiling and behaving unchanged.
 - `object` and any bare value type are deliberately excluded from auto-binding, by design rather
   than by oversight: `object` because it already means something else (the anonymous parameter
-  type's target), and a value type because it can never carry `[TableColumn]`-annotated properties
-  the way a class can, and the existing capture-count mismatch already reports that case clearly.
+  type's target), and a bare value type (including an enum) because excluding it preserves the
+  existing behavior of a bare `int`/enum trailing parameter - today's capture-count mismatch,
+  table or not - rather than silently starting to treat it as a table-shape request. This is not
+  about `[TableColumn]`: a struct can carry `[TableColumn]`-annotated properties just as a class
+  can, and `DataTableConverter`/ADR 0018 already support struct targets.
+- This creates a known, accepted asymmetry: `List<StructItem>` (a struct element type) DOES
+  auto-bind, since the `List<T>` branch of `IsAutoBindableTableType` has no `IsClass` restriction
+  on its element type, but a bare `StructSettings` trailing parameter does NOT auto-bind, since the
+  plain-type branch requires `t.IsClass`, which is false for a struct - even though
+  `table.ToObject<StructSettings>()` works perfectly well when called manually. This is accepted as
+  a minor, non-blocking asymmetry for a future card to revisit if it matters in practice.
 - No new conversion logic was introduced - binding reuses `DataTableConverter.ToList<T>`/
   `ToObject<T>` verbatim via reflection, so any future change to column matching, `[TableColumn]`
   overrides, or per-cell coercion (ADR 0018, ADR 0020) applies identically whether a step calls

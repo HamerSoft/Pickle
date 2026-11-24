@@ -36,7 +36,7 @@ kind of record and don't belong here.
 | [0015](0015-custom-parameter-types.md) | Support registering custom Cucumber Expression parameter types | Accepted |
 | [0016](0016-step-level-hooks.md) | BeforeStep/AfterStep hooks | Accepted |
 | [0017](0017-feature-scoped-hooks.md) | Feature-scoped hooks and a feature-level DI tier | Accepted |
-| [0018](0018-data-table-conversion.md) | Support converting a step's data table to a typed object or list | Accepted |
+| [0018](0018-data-table-conversion.md) | Support converting a step's data table to a typed object or list | Partially superseded by [0022](0022-automatic-data-table-binding.md) |
 | [0019](0019-leave-unmatched-scenario-outline-placeholders-literal.md) | Leave unmatched Scenario Outline placeholders as literal text | Accepted |
 | [0020](0020-auto-convert-enum-nullable-and-guid-arguments.md) | Auto-convert enum, Nullable<T>, and Guid step/table arguments | Accepted |
 | [0021](0021-anonymous-and-additional-numeric-parameter-types.md) | Add the anonymous ({}) and long/double/byte built-in parameter types | Accepted |

@@ -163,7 +163,6 @@ Four entries added to `_parameterTypes`/`_builtInNames`:
   registry order; keeping the new types ineligible means an existing missing-step snippet
   suggestion for a numeric literal is unchanged (still `{int}`/`{float}`), not silently joined by
   a `{long}`/`{double}`/`{byte}` combinatorial alternative.
-  table.
 - No conversion-side change needed beyond registration: `object` target already round-trips a raw
   string via `Convert.ChangeType(raw, typeof(object), ...)` (confirmed: it returns the string
   unchanged, boxed as `object` - no special-casing required in `ValueCoercion`); `long`/`double`/

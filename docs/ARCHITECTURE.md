@@ -83,16 +83,23 @@ and falls back to `Convert.ChangeType` for built-ins and raw-regex captures. See
   scan; `ParameterTypes.Register<T>` is the direct-call equivalent for registration outside the scan
   model. See ADR 0015.
 - **`ArgumentExtractor`** re-runs a binding's pattern against the step text, converts each capture
-  to the step method's declared parameter type, and appends a trailing `PickleDataTable` or doc
-  -string `string` parameter when the method declares one. Only `{string}` captures are unquoted
-  (surrounding `"`/`'` stripped, escaped quotes unescaped) — a raw-regex or `{word}` capture keeps
-  exactly what it matched.
+  to the step method's declared parameter type — via a registered custom converter when one
+  applies, falling back to `ValueCoercion` (enum/`Nullable<T>`/`Guid`-aware, see ADR 0020) for
+  everything else — and appends a trailing `PickleDataTable` or doc-string `string` parameter when
+  the method declares one. Only `{string}` captures are unquoted (surrounding `"`/`'` stripped,
+  escaped quotes unescaped) — a raw-regex or `{word}` capture keeps exactly what it matched. It
+  also auto-binds a step's data table to a plain class or closed `List<T>` trailing parameter
+  (reflectively, via `DataTableConverter.ToObject<T>`/`ToList<T>`) when that parameter isn't
+  `PickleDataTable`, `string`, or `object` and is otherwise bindable — additive to the
+  `PickleDataTable`/doc-string trailing-parameter conventions, which are checked first and
+  unchanged. See ADR 0022.
 - **`DataTableConverter`** provides `ToList<T>`/`ToObject<T>` extension methods on
-  `PickleDataTable`, called manually from a step method's body (`ArgumentExtractor` itself is
-  untouched). Column/key text matches a property by name — case/underscore/space-insensitive, or
-  `[TableColumn]` override — and a cell reuses a registered custom parameter-type converter when
-  exactly one such converter, registered from `T`'s own assembly, returns the property's type;
-  otherwise `Convert.ChangeType`, identically to `ArgumentExtractor`. See ADR 0018.
+  `PickleDataTable`, called manually from a step method's body or automatically by
+  `ArgumentExtractor` (see ADR 0022). Column/key text matches a property by name —
+  case/underscore/space-insensitive, or `[TableColumn]` override — and a cell reuses a registered
+  custom parameter-type converter when exactly one such converter, registered from `T`'s own
+  assembly, returns the property's type; otherwise `ValueCoercion` (enum/`Nullable<T>`/`Guid`-aware,
+  see ADR 0020), identically to `ArgumentExtractor`. See ADR 0018.
 - **`ValueCoercion`** is the shared no-custom-converter fallback used by both
   `ArgumentExtractor.Convert` and `DataTableConverter.AssignCell`: `Nullable<T>` (empty text ->
   `null`, else convert against the underlying type), `enum` (case-insensitive match, with a
@@ -102,11 +109,6 @@ and falls back to `Convert.ChangeType` for built-ins and raw-regex captures. See
   resolves to `object`), `{long}`, `{double}`, and `{byte}` — registered alongside `{int}`/
   `{float}`/`{word}`/`{string}` in `StepPatternCompiler`'s `BuiltInParameterTypeRegistry`, all
   excluded from missing-step snippet generation (`UseForSnippets: false`). See ADR 0021.
-- **`ArgumentExtractor`**'s trailing-parameter handling also auto-binds a step's data table to a
-  plain class or closed `List<T>` trailing parameter (reflectively, via `DataTableConverter.
-  ToObject<T>`/`ToList<T>`) when that parameter isn't `PickleDataTable`, `string`, or `object` and
-  is otherwise bindable — additive to the existing `PickleDataTable`/doc-string trailing-parameter
-  conventions, which are checked first and unchanged. See ADR 0022.
 - **`DataTableAssert`** provides `AssertEquals`/`AssertEquals<T>` extension methods on
   `PickleDataTable` for asserting an expected table against an actual table or typed
   `IEnumerable<T>` result, throwing `PickleDataTableAssertionException` with a Cucumber-style,
