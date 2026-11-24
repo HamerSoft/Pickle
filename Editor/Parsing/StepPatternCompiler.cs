@@ -174,7 +174,7 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 new BuiltInParameterType("long", ParameterTypeConstants.IntParameterRegexps, typeof(long), useForSnippets: false),
                 new BuiltInParameterType("double", ParameterTypeConstants.FloatParameterRegexpsEn, typeof(double), useForSnippets: false),
                 new BuiltInParameterType("byte", ParameterTypeConstants.IntParameterRegexps, typeof(byte), useForSnippets: false),
-                new BuiltInParameterType("",new[] { ParameterTypeConstants.AnonymousParameterRegex }, typeof(object), useForSnippets: false),
+                new BuiltInParameterType("", new[] { ParameterTypeConstants.AnonymousParameterRegex }, typeof(object), useForSnippets: false),
             };
 
             private readonly HashSet<string> _builtInNames = new HashSet<string>
