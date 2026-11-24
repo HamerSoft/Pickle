@@ -126,8 +126,11 @@ namespace HamerSoft.Pickle.Editor.Discovery
                 }
                 return true;
             }
-            catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException or PickleParameterTypeConflictException)
+            catch (Exception)
             {
+                // Best-effort comparison helper: any failure (a built-in coercion error, a custom
+                // converter throwing its own exception type, an ambiguous-registration conflict) means
+                // "couldn't convert this cell" to the caller, never an exception escaping the comparison.
                 value = null;
                 return false;
             }

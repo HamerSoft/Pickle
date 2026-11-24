@@ -200,7 +200,10 @@ namespace HamerSoft.Pickle.Editor.Discovery
             // Dictionary<string,string>) - reject that case here rather than let BindTable produce wrong data.
             // A candidate with NO usable constructor (e.g. a class with only a parameterized ctor, or `string`,
             // which has none) is still reported bindable here - BindTable's own MakeGenericMethod call surfaces
-            // that case as a named constructor-violation mismatch instead, exactly as it already does today.
+            // that case as a named constructor-violation mismatch instead. For a List<T> element this exactly
+            // preserves the pre-existing behavior; a bare class with no parameterless constructor now reaches
+            // this same named error too, where it previously fell through to the generic capture-count
+            // mismatch - an improvement (a clearer, named error), not a regression, just not separately tested.
             var hasUsableConstructor = candidate.IsValueType || candidate.GetConstructor(Type.EmptyTypes) != null;
             var hasSettableProperty = candidate.GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .Any(p => p.GetSetMethod() != null && p.GetIndexParameters().Length == 0);

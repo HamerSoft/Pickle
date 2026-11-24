@@ -65,7 +65,10 @@ private static bool IsAutoBindableTableType(Type t, out Type listElementType)
     // Dictionary<string,string>) - reject that case here rather than let BindTable produce wrong data.
     // A candidate with NO usable constructor (e.g. a class with only a parameterized ctor, or `string`,
     // which has none) is still reported bindable here - BindTable's own MakeGenericMethod call surfaces
-    // that case as a named constructor-violation mismatch instead, exactly as it already does today.
+    // that case as a named constructor-violation mismatch instead. For a List<T> element this exactly
+    // preserves the pre-existing behavior; a bare class with no parameterless constructor now reaches
+    // this same named error too, where it previously fell through to the generic capture-count
+    // mismatch - an improvement (a clearer, named error), not a regression, just not separately tested.
     var hasUsableConstructor = candidate.IsValueType || candidate.GetConstructor(Type.EmptyTypes) != null;
     var hasSettableProperty = candidate.GetProperties(BindingFlags.Public | BindingFlags.Instance)
         .Any(p => p.GetSetMethod() != null && p.GetIndexParameters().Length == 0);
@@ -102,9 +105,11 @@ private static bool IsAutoBindableTableType(Type t, out Type listElementType)
   reflective call; if it lacks one, `MakeGenericMethod` throws `ArgumentException` (the
   `where T : new()` constraint violation), caught at the call site in `BindTable` and rethrown as
   a named `PickleStepArgumentMismatchException` ("the method expects a data table bound to
-  {targetType.Name}, but {badType.Name} has no public parameterless constructor") rather than the
+  {targetDescription}, but {badType.Name} has no public parameterless constructor") rather than the
   generic capture-count mismatch, since the author's intent (bind this table to a list of X) is
-  clear even though it cannot succeed.
+  clear even though it cannot succeed. `targetDescription` renders a closed `List<T>` as
+  `List<ElementName>` (not the unhelpful `` List`1 `` a bare `Type.Name` would give) - otherwise
+  it's just `targetType.Name`.
 - A `PickleDataTableConversionException` from the underlying `ToList`/`ToObject` call (a malformed
   table, or a bad cell value) is unwrapped from the `TargetInvocationException` via
   `ExceptionDispatchInfo.Capture(e.InnerException).Throw()` and surfaces to the caller exactly as
