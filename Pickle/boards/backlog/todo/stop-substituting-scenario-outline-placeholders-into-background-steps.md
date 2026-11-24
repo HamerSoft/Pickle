@@ -2,6 +2,9 @@
 title: Stop substituting Scenario Outline placeholders into Background steps
 reporter: Ruben Hamers
 priority: medium
+links:
+    - type: relates-to
+      card: substitute-scenario-outline-placeholders-into-tables-and-doc-strings
 ---
 
 ## Behaviour

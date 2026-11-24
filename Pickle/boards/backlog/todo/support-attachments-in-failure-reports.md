@@ -2,6 +2,11 @@
 title: Support attachments in failure reports
 reporter: Ruben Hamers
 priority: medium
+links:
+    - type: relates-to
+      card: report-pending-skipped-and-undefined-step-statuses
+    - type: depends-on
+      card: expose-scenario-context-to-hooks
 ---
 
 ## Behaviour
