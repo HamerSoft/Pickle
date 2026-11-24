@@ -47,10 +47,11 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
-        public void Build_ThrowsPickleOutlinePlaceholderException_WhenRowMissingAReferencedColumn()
+        public void Build_LeavesAnUnmatchedPlaceholder_AsLiteralText()
         {
             var scenario = OutlineScenario("the player has <amount> gold", columns: new[] { "other" }, rows: new[] { Row("5") });
-            Assert.Throws<PickleOutlinePlaceholderException>(() => ScenarioStepListBuilder.Build(EmptyFeature, scenario));
+            var cases = ScenarioStepListBuilder.Build(EmptyFeature, scenario);
+            Assert.AreEqual("the player has <amount> gold", cases[0].Steps[0].Text);
         }
 
         [Test]

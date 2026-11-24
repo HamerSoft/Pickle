@@ -98,15 +98,14 @@ namespace HamerSoft.Pickle.Editor.Execution
 
         private static PickleStep Substitute(PickleStep step, IReadOnlyDictionary<string, string> row)
         {
-            var text = PlaceholderPattern.Replace(step.Text, match =>
-            {
-                var column = match.Groups[1].Value;
-                if (!row.TryGetValue(column, out var value))
-                    throw new PickleOutlinePlaceholderException(column);
-                return value;
-            });
+            var text = Replace(step.Text, row);
             return new PickleStep(step.Keyword, text, step.Table, step.DocString);
         }
+
+        /// <summary>Replaces every &lt;col&gt; in <paramref name="text"/> with <c>row[col]</c>; a placeholder with no such column is left as literal text.</summary>
+        private static string Replace(string text, IReadOnlyDictionary<string, string> row) =>
+            PlaceholderPattern.Replace(text, match =>
+                row.TryGetValue(match.Groups[1].Value, out var value) ? value : match.Value);
 
         static string BuildName(string title, IReadOnlyList<string> columns, IReadOnlyDictionary<string, string> row)
         {
