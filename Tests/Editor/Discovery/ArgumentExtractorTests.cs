@@ -17,6 +17,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         [Given("the quoted-fixture word is {word}")] public void Word(string word) { }
         [Given("the quoted-fixture speed is {float}")] public void Speed(double speed) { }
         [Given(@"^the quoted-fixture raw text is (.*)$")] public void Raw(string text) { }
+        [Given("the quoted-fixture anything is {}")] public void Anything(object value) { }
     }
 
     // [PickleIgnore]-marked so the real production scan (PickleFeatureRun.For, exercised elsewhere by
@@ -118,6 +119,12 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         public void Extract_WordParameter_IsPassedAsIs()
         {
             Assert.AreEqual("banana", ExtractViaRegistry("the quoted-fixture word is banana")[0]);
+        }
+
+        [Test]
+        public void Extract_AnonymousParameter_PassesTheRawTextUnconverted()
+        {
+            Assert.AreEqual("42", ExtractViaRegistry("the quoted-fixture anything is 42")[0]);
         }
 
         [Test]
