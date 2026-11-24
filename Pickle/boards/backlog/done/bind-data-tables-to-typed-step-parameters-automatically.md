@@ -1,6 +1,8 @@
 ---
 title: Bind data tables to typed step parameters automatically
 reporter: Ruben Hamers
+labels:
+    - group-2-parameter-types-and-table-conversion
 priority: medium
 links:
     - type: depends-on
