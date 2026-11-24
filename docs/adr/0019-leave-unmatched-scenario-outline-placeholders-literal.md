@@ -6,14 +6,14 @@
 ## Context
 
 A Scenario Outline's `<column>` placeholders are substituted from its Examples table. A gap
-analysis against Cucumber/Reqnroll (2026-11-17) found three problems with how Pickle did this:
+analysis against Cucumber/Reqnroll (2026-11-24) found three problems with how Pickle did this:
 
 - Substitution only reached step text. Data table cells, doc strings, and the outline's own
   scenario title were left with raw `<column>` text, even though the Examples row had a value
   for them.
 - Substitution was applied to Feature-level Background steps, which run once per scenario and
-  have no Examples row to draw from, so a placeholder there was substituted with the wrong
-  (or no) value.
+  have no Examples row to draw from, so a placeholder there was substituted using the outline
+  row's value even though Background steps should never be substituted at all.
 - An unmatched placeholder - `<column>` with no matching Examples column - was a hard error,
   raised as `PickleOutlinePlaceholderException` and reported as one failing placeholder test
   (ADR 0007). The Gherkin specification and every other Cucumber implementation instead leave
@@ -29,8 +29,8 @@ placeholder, because it made Pickle reject outlines that the Gherkin spec accept
 - **Full substitution reach.** Substitution now applies to step text, data table cells, doc
   strings, and the outline's own title. All four go through one shared helper, so they cannot
   drift apart.
-- **Feature-level Background is excluded.** Background steps are never substituted, because they
-  run once per scenario and have no Examples row to draw from.
+- **Feature-level Background is excluded.** Feature-level Background steps are never substituted,
+  because they run once per scenario and have no Examples row to draw from.
 - **An unmatched placeholder is literal text.** A `<column>` with no matching Examples column is
   left exactly as written. It is never an exception. `PickleOutlinePlaceholderException` and its
   catch block are removed.
@@ -49,8 +49,9 @@ clause is superseded. Its parse-failure isolation decision is unchanged and rema
   can rely on a placeholder meaning the same thing wherever it appears in an outline.
 - Rule-level Background steps are **not** covered by this change. ADR 0006 flattens a Rule's
   Background into each scenario's steps at parse time, so by the time substitution runs those
-  steps cannot be told apart from the scenario's own steps. Excluding them would need a change to
-  that flattening, and is tracked as a separate follow-up card.
+  steps cannot be told apart from the scenario's own steps. Excluding them would need a new
+  boundary/count field on `PickleScenario` marking where the flattened Background ends - the
+  flattening itself stays as-is - and is tracked as a separate follow-up card.
 
 ## References
 
