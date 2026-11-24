@@ -88,9 +88,9 @@ namespace HamerSoft.Pickle.Editor.Discovery
             return (T)instance;
         }
 
-        private static string Normalize(string text) => text.Replace(" ", "").Replace("_", "").ToLowerInvariant();
+        internal static string Normalize(string text) => text.Replace(" ", "").Replace("_", "").ToLowerInvariant();
 
-        private static Dictionary<string, PropertyInfo> PropertiesByNormalizedName<T>()
+        internal static Dictionary<string, PropertyInfo> PropertiesByNormalizedName<T>()
         {
             var map = new Dictionary<string, PropertyInfo>();
             foreach (var property in typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance))
