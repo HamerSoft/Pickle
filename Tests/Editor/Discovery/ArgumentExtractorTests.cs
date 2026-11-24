@@ -337,6 +337,20 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         }
 
         [Test]
+        public void Extract_AnObjectTrailingParameter_WithATablePresent_StillThrowsTheCaptureCountMismatch()
+        {
+            // Regression guard: `object` is the anonymous-type shape (Task 4's `{}` parameter type, e.g.
+            // GivenThrowingColor(object color) used elsewhere in this fixture) and must be explicitly excluded
+            // from auto-binding in IsAutoBindableTableType - without that exclusion, `object` would otherwise
+            // pass a naive "has a parameterless ctor" check. Zero captures + table present must still fall
+            // through to today's existing capture-count mismatch, same as the int regression test above.
+            var binding = MakeBinding(@"^open the vault with color$", nameof(FakeSteps.GivenThrowingColor));
+            var table = new PickleDataTable(new[] { new[] { "x" } });
+            Assert.Throws<PickleStepArgumentMismatchException>(() =>
+                ArgumentExtractor.Extract(binding, new PickleStep("Given", "open the vault with color", table, null)));
+        }
+
+        [Test]
         public void Extract_AListTrailingParameter_WhoseElementHasNoParameterlessConstructor_ThrowsNamingTheElementType()
         {
             var binding = MakeBinding(@"a crate of (.*)", nameof(FakeSteps.GivenNoCtorList));
