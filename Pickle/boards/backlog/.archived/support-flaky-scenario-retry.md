@@ -47,9 +47,3 @@ plausible, recurring source of exactly the kind of flakiness this feature target
 - Reporting: does a scenario that fails once but passes on retry show up in `pickle-report.txt`
   (`Editor/Reporting`) as a plain pass, a "passed after N retries" note, or does every attempt's result
   get recorded?
-
-## Decision
-
-Declined, 2026-11-24: a mechanism to "support" flaky scenarios would mask real failures instead of
-fixing them - a scenario that fails once is a failure. A CI-level re-run job remains the workaround if
-flakiness becomes a real problem.
