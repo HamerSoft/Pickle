@@ -2,6 +2,9 @@
 title: Exclude Rule-level Background steps from Outline placeholder substitution
 reporter: Ruben Hamers
 priority: low
+links:
+    - type: relates-to
+      card: substitute-scenario-outline-placeholders-into-tables-and-doc-strings
 ---
 
 ## Behaviour
