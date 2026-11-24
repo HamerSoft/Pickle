@@ -93,6 +93,24 @@ and falls back to `Convert.ChangeType` for built-ins and raw-regex captures. See
   `[TableColumn]` override — and a cell reuses a registered custom parameter-type converter when
   exactly one such converter, registered from `T`'s own assembly, returns the property's type;
   otherwise `Convert.ChangeType`, identically to `ArgumentExtractor`. See ADR 0018.
+- **`ValueCoercion`** is the shared no-custom-converter fallback used by both
+  `ArgumentExtractor.Convert` and `DataTableConverter.AssignCell`: `Nullable<T>` (empty text ->
+  `null`, else convert against the underlying type), `enum` (case-insensitive match, with a
+  `FormatException` naming every valid value on a bad match), and `Guid` (`Guid.Parse`), falling
+  back to `Convert.ChangeType` for everything else exactly as before. See ADR 0020.
+- Four more built-in Cucumber Expression parameter types: `{}` (anonymous, matches any text,
+  resolves to `object`), `{long}`, `{double}`, and `{byte}` — registered alongside `{int}`/
+  `{float}`/`{word}`/`{string}` in `StepPatternCompiler`'s `BuiltInParameterTypeRegistry`, all
+  excluded from missing-step snippet generation (`UseForSnippets: false`). See ADR 0021.
+- **`ArgumentExtractor`**'s trailing-parameter handling also auto-binds a step's data table to a
+  plain class or closed `List<T>` trailing parameter (reflectively, via `DataTableConverter.
+  ToObject<T>`/`ToList<T>`) when that parameter isn't `PickleDataTable`, `string`, or `object` and
+  is otherwise bindable — additive to the existing `PickleDataTable`/doc-string trailing-parameter
+  conventions, which are checked first and unchanged. See ADR 0022.
+- **`DataTableAssert`** provides `AssertEquals`/`AssertEquals<T>` extension methods on
+  `PickleDataTable` for asserting an expected table against an actual table or typed
+  `IEnumerable<T>` result, throwing `PickleDataTableAssertionException` with a Cucumber-style,
+  positional (not reorder-aware) row/cell diff on a mismatch. See ADR 0023.
 - **`ScenarioContainer`** is a constructor-injection DI container scoped to one scenario: a fresh
   instance per scenario, so state is shared between a scenario's steps/hooks but never leaks across
   scenarios. It self-registers (`Resolve(typeof(ScenarioContainer))` returns the container itself,

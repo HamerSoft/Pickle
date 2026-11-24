@@ -38,3 +38,7 @@ kind of record and don't belong here.
 | [0017](0017-feature-scoped-hooks.md) | Feature-scoped hooks and a feature-level DI tier | Accepted |
 | [0018](0018-data-table-conversion.md) | Support converting a step's data table to a typed object or list | Accepted |
 | [0019](0019-leave-unmatched-scenario-outline-placeholders-literal.md) | Leave unmatched Scenario Outline placeholders as literal text | Accepted |
+| [0020](0020-auto-convert-enum-nullable-and-guid-arguments.md) | Auto-convert enum, Nullable<T>, and Guid step/table arguments | Accepted |
+| [0021](0021-anonymous-and-additional-numeric-parameter-types.md) | Add the anonymous ({}) and long/double/byte built-in parameter types | Accepted |
+| [0022](0022-automatic-data-table-binding.md) | Automatically bind a step's data table to a typed trailing parameter | Accepted |
+| [0023](0023-data-table-diff-and-assertion-helpers.md) | Data table diff and assertion helpers | Accepted |
