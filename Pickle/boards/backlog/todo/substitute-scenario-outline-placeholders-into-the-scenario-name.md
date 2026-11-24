@@ -2,6 +2,9 @@
 title: Substitute Scenario Outline placeholders into the scenario name
 reporter: Ruben Hamers
 priority: low
+links:
+    - type: relates-to
+      card: substitute-scenario-outline-placeholders-into-tables-and-doc-strings
 ---
 
 ## Behaviour
