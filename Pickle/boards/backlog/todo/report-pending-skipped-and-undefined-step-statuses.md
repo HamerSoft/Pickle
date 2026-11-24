@@ -2,6 +2,8 @@
 title: Report pending skipped and undefined step statuses
 reporter: Ruben Hamers
 priority: low
+labels:
+    - group-5-reporting-and-execution-visibility
 ---
 
 ## Behaviour

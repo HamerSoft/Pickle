@@ -2,6 +2,8 @@
 title: Add HTML and Cucumber Messages report formats
 reporter: Ruben Hamers
 priority: low
+labels:
+    - group-5-reporting-and-execution-visibility
 links:
     - type: depends-on
       card: report-pending-skipped-and-undefined-step-statuses

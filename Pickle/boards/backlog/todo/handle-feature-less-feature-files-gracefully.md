@@ -2,6 +2,8 @@
 title: Handle feature-less feature files gracefully
 reporter: Ruben Hamers
 priority: low
+labels:
+    - group-6-parsing-model-robustness
 links:
     - type: relates-to
       card: preserve-doc-string-media-type

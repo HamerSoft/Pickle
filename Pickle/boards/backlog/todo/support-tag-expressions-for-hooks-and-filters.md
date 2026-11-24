@@ -2,6 +2,8 @@
 title: Support tag expressions for hooks and filters
 reporter: Ruben Hamers
 priority: medium
+labels:
+    - group-4-hook-system
 ---
 
 ## Behaviour

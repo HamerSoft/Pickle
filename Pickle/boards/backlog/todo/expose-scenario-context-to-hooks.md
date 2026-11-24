@@ -2,6 +2,8 @@
 title: Expose scenario context to hooks
 reporter: Ruben Hamers
 priority: medium
+labels:
+    - group-4-hook-system
 links:
     - type: relates-to
       card: support-tag-expressions-for-hooks-and-filters

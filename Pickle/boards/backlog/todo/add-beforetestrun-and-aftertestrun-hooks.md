@@ -2,6 +2,8 @@
 title: Add BeforeTestRun and AfterTestRun hooks
 reporter: Ruben Hamers
 priority: low
+labels:
+    - group-4-hook-system
 links:
     - type: relates-to
       card: support-tag-expressions-for-hooks-and-filters

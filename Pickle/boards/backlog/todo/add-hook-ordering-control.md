@@ -2,6 +2,8 @@
 title: Add hook ordering control
 reporter: Ruben Hamers
 priority: medium
+labels:
+    - group-4-hook-system
 links:
     - type: relates-to
       card: support-tag-expressions-for-hooks-and-filters
