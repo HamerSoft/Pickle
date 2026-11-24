@@ -125,20 +125,6 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
-        public void BuildFrom_OutlineExpansionFailure_StillTagsTheFallbackTestWithFeatureAndScenarioTags()
-        {
-            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
-                "@slow\nFeature: F\n  @smoke\n  Scenario Outline: Bad\n    Given step <missing>\n    Examples:\n      | v |\n      | 1 |\n");
-            try
-            {
-                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
-                var test = suites.Single(s => s.Name == "F").Tests.Single();
-                CollectionAssert.AreEquivalent(new[] { "slow", "smoke" }, test.Properties["Category"]);
-            }
-            finally { DeleteTempFeature(featurePath); }
-        }
-
-        [Test]
         public void BuildFrom_GeneratedTestMethod_ReflectsAsReturningIEnumerator()
         {
             // This is the fact Unity's own WorkItemFactory keys off of to decide whether
@@ -258,37 +244,44 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
-        public void BuildFrom_AnOutlineWithAMissingColumn_BecomesOneFailingTest_WithoutBreakingOtherFeatures()
+        public void BuildFrom_AnOutlineWithAnUnmatchedPlaceholder_BuildsANormalTest_ThatFailsAsAnUndefinedStepWhenInvoked()
         {
-            var validPath = WriteTempFeature(typeof(MarkerForTest).Assembly,
-                "Feature: Valid alongside broken\n  Scenario: Fine\n    Given step one\n");
-            var brokenPath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
                 "Feature: Broken outline\n" +
                 "  Scenario Outline: Bad column\n    Given step <missing>\n    Examples:\n      | v |\n      | 1 |\n" +
                 "  Scenario: Fine in the same file\n    Given step one\n");
-            var backgroundPath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var suite = suites.Single(s => s.Name == "Broken outline");
+
+                Assert.AreEqual(2, suite.Tests.Count);
+                Assert.IsTrue(suite.Tests.Any(t => t.Name == "Fine in the same file"));
+                var outlineTest = (TestMethod)suite.Tests.Single(t => t.Name == "Bad column (v: 1)");
+
+                var enumerator = (IEnumerator)outlineTest.Method.MethodInfo.Invoke(null, outlineTest.parms.OriginalArguments);
+                var thrown = Assert.Throws<PickleMissingStepException>(() => { while (enumerator.MoveNext()) { } });
+                StringAssert.Contains("missing", thrown.Message);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFrom_AnOutlineWithABackgroundPlaceholder_LeavesItLiteral_AndFailsAsAnUndefinedStepWhenInvoked()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
                 "Feature: Broken background placeholder\n  Background:\n    Given step <nope>\n" +
                 "  Scenario Outline: Outline\n    Given step one\n    Examples:\n      | v |\n      | 1 |\n");
             try
             {
                 var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var test = (TestMethod)suites.Single(s => s.Name == "Broken background placeholder").Tests.Single();
 
-                Assert.AreEqual("Fine", suites.Single(s => s.Name == "Valid alongside broken").Tests.Single().Name);
-
-                var broken = suites.Single(s => s.Name == "Broken outline");
-                Assert.AreEqual(2, broken.Tests.Count);
-                Assert.IsTrue(broken.Tests.Any(t => t.Name == "Fine in the same file"));
-                AssertFailsWhenInvoked((TestMethod)broken.Tests.Single(t => t.Name.StartsWith("Bad column")), "missing");
-
-                var background = suites.Single(s => s.Name == "Broken background placeholder");
-                AssertFailsWhenInvoked((TestMethod)background.Tests.Single(), "nope");
+                var enumerator = (IEnumerator)test.Method.MethodInfo.Invoke(null, test.parms.OriginalArguments);
+                var thrown = Assert.Throws<PickleMissingStepException>(() => { while (enumerator.MoveNext()) { } });
+                StringAssert.Contains("nope", thrown.Message);
             }
-            finally
-            {
-                DeleteTempFeature(validPath);
-                DeleteTempFeature(brokenPath);
-                DeleteTempFeature(backgroundPath);
-            }
+            finally { DeleteTempFeature(featurePath); }
         }
 
         [Test]
@@ -346,8 +339,12 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
-        public void BuildFeatureSuite_RecordsOnlyRealScenarioTests_NotTheOutlinePlaceholder_IntoScenarioTestNames()
+        public void BuildFeatureSuite_RecordsEveryScenarioTest_IntoScenarioTestNames()
         {
+            // There is no more "placeholder" test distinct from a real scenario test (an unmatched outline
+            // placeholder now builds a normal test that fails as an undefined step when invoked, per
+            // BuildFrom_AnOutlineWithAnUnmatchedPlaceholder_BuildsANormalTest_ThatFailsAsAnUndefinedStepWhenInvoked
+            // above) - so every built scenario test, including that one, is recorded as scheduled.
             var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
                 "Feature: F\n  Scenario: Fine\n    Given step one\n" +
                 "  Scenario Outline: Bad\n    Given step <missing>\n    Examples:\n      | v |\n      | 1 |\n");
@@ -357,9 +354,10 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
                 var suite = suites.Single(s => s.Name == "F");
                 var run = PickleFeatureRun.FeatureSuitesByFullName[suite.FullName];
 
-                Assert.AreEqual(2, suite.Tests.Count, "sanity: both the real scenario and the placeholder were built");
-                Assert.AreEqual(1, run.ScenarioTestNames.Count, "only the real scenario test counts as scheduled");
+                Assert.AreEqual(2, suite.Tests.Count);
+                Assert.AreEqual(2, run.ScenarioTestNames.Count);
                 CollectionAssert.Contains(run.ScenarioTestNames, suite.Tests.Single(t => t.Name == "Fine").FullName);
+                CollectionAssert.Contains(run.ScenarioTestNames, suite.Tests.Single(t => t.Name == "Bad (v: 1)").FullName);
             }
             finally { DeleteTempFeature(featurePath); }
         }
@@ -412,15 +410,6 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
                 }, EndToEndFeatureHooks.Calls);
             }
             finally { DeleteTempFeature(featurePath); }
-        }
-
-        static void AssertFailsWhenInvoked(TestMethod test, string expectedInMessage)
-        {
-            Assert.AreEqual(RunState.Runnable, test.RunState);
-            var thrown = Assert.Throws<TargetInvocationException>(
-                () => test.Method.MethodInfo.Invoke(null, test.parms.OriginalArguments));
-            Assert.IsInstanceOf<AssertionException>(thrown.InnerException);
-            StringAssert.Contains(expectedInMessage, thrown.InnerException.Message);
         }
 
         static string WriteTempFeature(Assembly assembly, string content)

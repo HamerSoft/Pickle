@@ -7,18 +7,6 @@ using HamerSoft.Pickle.Editor.Parsing;
 
 namespace HamerSoft.Pickle.Editor.Execution
 {
-    /// <summary>Thrown when a Scenario Outline step references a &lt;column&gt; that is not in the Examples row.</summary>
-    public class PickleOutlinePlaceholderException : Exception
-    {
-        public string Column { get; }
-
-        public PickleOutlinePlaceholderException(string column)
-            : base("Scenario Outline step references <" + column + "> but the Examples table has no such column.")
-        {
-            Column = column;
-        }
-    }
-
     /// <summary>One concrete, runnable case of a scenario: a display name plus its fully resolved step list.</summary>
     public class PickleScenarioCase
     {

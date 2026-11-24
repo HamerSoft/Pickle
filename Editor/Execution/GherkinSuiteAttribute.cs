@@ -33,7 +33,6 @@ namespace HamerSoft.Pickle.Editor.Execution
     public sealed class GherkinSuiteAttribute : Attribute, IFixtureBuilder
     {
         private const string PARSE_ERROR_TEST_NAME = "Feature file could not be parsed";
-        private const string OUTLINE_ERROR_SUFFIX = " (invalid Scenario Outline)";
 
         private static readonly MethodInfo RunScenarioMethod =
             typeof(PickleScenarioTestMethods).GetMethod(nameof(PickleScenarioTestMethods.RunPickleScenario));
@@ -82,25 +81,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                 // Feature tags apply to every scenario in the file, alongside the scenario's own.
                 var tags = feature.Tags.Concat(scenario.Tags).Select(ScenarioStepListBuilder.StripTagPrefix).Distinct().ToList();
 
-                IReadOnlyList<PickleScenarioCase> cases;
-                try
-                {
-                    cases = ScenarioStepListBuilder.Build(feature, scenario);
-                }
-                catch (PickleOutlinePlaceholderException e)
-                {
-                    // One malformed outline (or a Background step with a stray <placeholder>) becomes one failing
-                    // test for that scenario; it must not escape BuildFrom and take every feature in the assembly
-                    // down with it.
-                    var errorName = UniqueName(scenario.Name + OUTLINE_ERROR_SUFFIX, usedTestNames);
-                    var message = $"Scenario Outline \"{scenario.Name}\" in feature \"{suiteName}\" could not be expanded: {e.Message}";
-                    var errorTest = BuildFailingTest(markerType, suite, errorName, message);
-                    foreach (var tag in tags)
-                        errorTest.Properties.Add(PropertyNames.Category, tag);
-                    suite.Add(errorTest);
-                    continue;
-                }
-
+                var cases = ScenarioStepListBuilder.Build(feature, scenario);
                 foreach (var scenarioCase in cases)
                 {
                     var testName = UniqueName(scenarioCase.TestName, usedTestNames);
