@@ -1,9 +1,9 @@
 ---
 title: Add Unity-specific Cucumber Expression parameter types
 reporter: Ruben Hamers
-priority: low
 labels:
     - group-2-parameter-types-and-table-conversion
+priority: low
 links:
     - type: relates-to
       card: add-more-built-in-cucumber-expression-parameter-types
