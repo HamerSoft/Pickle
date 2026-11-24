@@ -128,6 +128,17 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void Build_SubstitutesPlaceholders_IntoTheScenarioOutlinesOwnTitle()
+        {
+            var scenario = OutlineScenario("the player has gold", columns: new[] { "n" }, rows: new[] { Row("3") });
+            scenario = new PickleScenario("Eat <n> coins", scenario.Steps, scenario.Tags, scenario.Examples);
+
+            var cases = ScenarioStepListBuilder.Build(EmptyFeature, scenario);
+
+            Assert.AreEqual("Eat 3 coins (n: 3)", cases[0].TestName);
+        }
+
+        [Test]
         public void Build_NonOutlineCase_TagsAreTheFeatureAndScenarioUnion_Stripped()
         {
             var feature = new PickleFeature("F", Array.Empty<PickleStep>(), Array.Empty<PickleScenario>(), new[] { "@slow" });

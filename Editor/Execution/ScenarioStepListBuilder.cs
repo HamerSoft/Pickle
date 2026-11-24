@@ -63,7 +63,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             {
                 var row = scenario.Examples.Rows[i];
                 var rowSteps = steps.Select(step => Substitute(step, row)).ToList();
-                var name = UniqueName(BuildName(scenario.Name, scenario.Examples.Columns, row), usedNames);
+                var name = UniqueName(BuildName(Replace(scenario.Name, row), scenario.Examples.Columns, row), usedNames);
                 var rowTags = tags.Concat(scenario.Examples.TagsForRow(i).Select(StripTagPrefix)).Distinct().ToList();
                 cases.Add(new PickleScenarioCase(name, rowSteps, rowTags));
             }
