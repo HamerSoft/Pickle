@@ -1,6 +1,8 @@
 ---
 title: Add data table diff and assertion helpers
 reporter: Ruben Hamers
+labels:
+    - group-2-parameter-types-and-table-conversion
 priority: medium
 links:
     - type: relates-to
