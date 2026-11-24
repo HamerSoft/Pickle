@@ -2,6 +2,9 @@
 title: Leave unmatched Scenario Outline placeholders as literal text
 reporter: Ruben Hamers
 priority: medium
+links:
+    - type: relates-to
+      card: substitute-scenario-outline-placeholders-into-tables-and-doc-strings
 ---
 
 ## Behaviour
