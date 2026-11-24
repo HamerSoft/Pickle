@@ -32,7 +32,7 @@ public static class DataTableAssert
 
 - `AssertEquals(expected, actual)`: a cheap row-by-row, cell-by-cell `SequenceEqual` (`RowsEqual`)
   short-circuits to success with no allocation when the tables already match. On a mismatch, it
-  builds a column-aligned diff (`FormatDiff`): for each index common to both tables, a row with
+  builds a row-aligned diff (`FormatDiff`): for each index common to both tables, a row with
   identical cells prints once with a two-space marker (`"  | ... |"`); a row at the same index with
   different cells prints twice - once prefixed `"- "` (the actual row) and once `"+ "` (the
   expected row), Cucumber-Ruby's own two-line convention for a changed row. Any remaining row
