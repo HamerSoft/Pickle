@@ -6,5 +6,23 @@ priority: medium
 
 ## Behaviour
 
+**Checked directly against the current code:** a step or hook method can currently only return
+`void` or `IEnumerator` (ADR 0004 - everything funnels through one `CoroutineRunner`). There's no
+support for `async Task` steps, or for Unity 2023+'s `Awaitable` type, both of which are
+increasingly how async game code gets written instead of coroutines.
+
+Cucumber-JS supports promise-returning step definitions natively; Reqnroll supports `async Task`
+steps. A project that's moved its gameplay code to `async`/`await` has to wrap every call back
+into `IEnumerator` just to use it from a Pickle step.
+
+Found while comparing Pickle against Cucumber/Reqnroll (gap analysis, 2026-11-24).
+
 ## Open Questions
 
+- Does this need its own execution path alongside `CoroutineRunner`, or can an `async Task`/
+  `Awaitable` step be adapted into the existing coroutine pump (e.g. via
+  `.GetAwaiter().GetResult()`-style bridging, or yielding on the task's completion) without a
+  second parallel "funnel everything through one place" mechanism that ADR 0004 was written to
+  avoid needing?
+- Does exception unwrapping/disposal behavior (the other half of what ADR 0004 guarantees) need
+  separate verification for the `async`/`Awaitable` path, or does it fall out of the same bridge?
