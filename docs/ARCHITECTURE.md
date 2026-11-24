@@ -52,7 +52,8 @@ Pickle's own, deliberately thin document model (`PickleDocumentModel.cs`):
 - `PickleStep` — keyword, text, and an optional trailing `PickleDataTable` or doc-string.
 
 Step patterns are compiled by `StepPatternCompiler`, which decides per-pattern whether it is a raw
-regex or a Cucumber Expression (`{int}`, `{word}`, `{string}`, `{float}`, literal text, compiled via
+regex or a Cucumber Expression (`{int}`, `{word}`, `{string}`, `{float}`, `{long}`, `{double}`,
+`{byte}`, `{}` (anonymous, matches any text, resolves to `object`), literal text, compiled via
 the vendored `CucumberExpressions.dll`, with Pickle supplying its own `IParameterTypeRegistry` since
 the vendored library ships no default one). A pattern is treated as a raw regex if it starts with
 `^` or ends with `$` (the Cucumber/Reqnroll convention), or — having no `{param}` placeholder — uses
@@ -60,11 +61,13 @@ regex-only syntax (`\d`, `.*`, `(?:...)`, etc.) that a Cucumber Expression would
 regex is anchored at both ends if it isn't already, so it must match a step's full text exactly like
 a Cucumber Expression does.
 
-A consumer can also register a custom named parameter type, alongside the four built-ins, with its
+A consumer can also register a custom named parameter type, alongside the built-ins, with its
 own converter: either via a `[ParameterType(name, pattern)]` static method discovered by assembly
 scanning, or via `ParameterTypes.Register<T>(name, pattern, converter)`. Both feed the same registry
-inside `StepPatternCompiler`. `ArgumentExtractor` uses a registered converter for that type's capture,
-and falls back to `Convert.ChangeType` for built-ins and raw-regex captures. See ADR 0015.
+inside `StepPatternCompiler`. `ArgumentExtractor` uses a registered converter for that type's capture;
+for a built-in or raw-regex capture with none registered, it falls back to `ValueCoercion`, which
+converts `enum`/`Nullable<T>`/`Guid` directly and otherwise falls back to `Convert.ChangeType` (see
+ADR 0020). See ADR 0015, ADR 0021.
 
 ### Discovery (`Editor/Discovery`)
 
@@ -83,16 +86,36 @@ and falls back to `Convert.ChangeType` for built-ins and raw-regex captures. See
   scan; `ParameterTypes.Register<T>` is the direct-call equivalent for registration outside the scan
   model. See ADR 0015.
 - **`ArgumentExtractor`** re-runs a binding's pattern against the step text, converts each capture
-  to the step method's declared parameter type, and appends a trailing `PickleDataTable` or doc
-  -string `string` parameter when the method declares one. Only `{string}` captures are unquoted
-  (surrounding `"`/`'` stripped, escaped quotes unescaped) — a raw-regex or `{word}` capture keeps
-  exactly what it matched.
+  to the step method's declared parameter type — via a registered custom converter when one
+  applies, falling back to `ValueCoercion` (enum/`Nullable<T>`/`Guid`-aware, see ADR 0020) for
+  everything else — and appends a trailing `PickleDataTable` or doc-string `string` parameter when
+  the method declares one. Only `{string}` captures are unquoted (surrounding `"`/`'` stripped,
+  escaped quotes unescaped) — a raw-regex or `{word}` capture keeps exactly what it matched. It
+  also auto-binds a step's data table to a plain class or closed `List<T>` trailing parameter
+  (reflectively, via `DataTableConverter.ToObject<T>`/`ToList<T>`) when that parameter isn't
+  `PickleDataTable`, `string`, or `object` and is otherwise bindable — additive to the
+  `PickleDataTable`/doc-string trailing-parameter conventions, which are checked first and
+  unchanged. See ADR 0022.
 - **`DataTableConverter`** provides `ToList<T>`/`ToObject<T>` extension methods on
-  `PickleDataTable`, called manually from a step method's body (`ArgumentExtractor` itself is
-  untouched). Column/key text matches a property by name — case/underscore/space-insensitive, or
-  `[TableColumn]` override — and a cell reuses a registered custom parameter-type converter when
-  exactly one such converter, registered from `T`'s own assembly, returns the property's type;
-  otherwise `Convert.ChangeType`, identically to `ArgumentExtractor`. See ADR 0018.
+  `PickleDataTable`, called manually from a step method's body or automatically by
+  `ArgumentExtractor` (see ADR 0022). Column/key text matches a property by name —
+  case/underscore/space-insensitive, or `[TableColumn]` override — and a cell reuses a registered
+  custom parameter-type converter when exactly one such converter, registered from `T`'s own
+  assembly, returns the property's type; otherwise `ValueCoercion` (enum/`Nullable<T>`/`Guid`-aware,
+  see ADR 0020), identically to `ArgumentExtractor`. See ADR 0018.
+- **`ValueCoercion`** is the shared no-custom-converter fallback used by both
+  `ArgumentExtractor.Convert` and `DataTableConverter.AssignCell`: `Nullable<T>` (empty text ->
+  `null`, else convert against the underlying type), `enum` (case-insensitive match, with a
+  `FormatException` naming every valid value on a bad match), and `Guid` (`Guid.Parse`), falling
+  back to `Convert.ChangeType` for everything else exactly as before. See ADR 0020.
+- Four more built-in Cucumber Expression parameter types: `{}` (anonymous, matches any text,
+  resolves to `object`), `{long}`, `{double}`, and `{byte}` — registered alongside `{int}`/
+  `{float}`/`{word}`/`{string}` in `StepPatternCompiler`'s `BuiltInParameterTypeRegistry`, all
+  excluded from missing-step snippet generation (`UseForSnippets: false`). See ADR 0021.
+- **`DataTableAssert`** provides `AssertEquals`/`AssertEquals<T>` extension methods on
+  `PickleDataTable` for asserting an expected table against an actual table or typed
+  `IEnumerable<T>` result, throwing `PickleDataTableAssertionException` with a Cucumber-style,
+  positional (not reorder-aware) row/cell diff on a mismatch. See ADR 0023.
 - **`ScenarioContainer`** is a constructor-injection DI container scoped to one scenario: a fresh
   instance per scenario, so state is shared between a scenario's steps/hooks but never leaks across
   scenarios. It self-registers (`Resolve(typeof(ScenarioContainer))` returns the container itself,

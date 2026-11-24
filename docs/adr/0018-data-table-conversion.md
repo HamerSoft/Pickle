@@ -1,6 +1,6 @@
 # 0018. Support converting a step's data table to a typed object or list
 
-**Status:** Accepted
+**Status:** Partially superseded by [0022](0022-automatic-data-table-binding.md) (the rejection of automatic trailing-parameter binding only; the rest of this decision is unchanged and still Accepted)
 **Date:** 2026-11-23
 
 ## Context

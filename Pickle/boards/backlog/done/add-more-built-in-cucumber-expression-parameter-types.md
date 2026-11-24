@@ -1,9 +1,9 @@
 ---
 title: Add more built-in Cucumber Expression parameter types
 reporter: Ruben Hamers
-priority: low
 labels:
     - group-2-parameter-types-and-table-conversion
+priority: low
 links:
     - type: relates-to
       card: add-the-anonymous-parameter-type

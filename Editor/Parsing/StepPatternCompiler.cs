@@ -45,7 +45,8 @@ namespace HamerSoft.Pickle.Editor.Parsing
     /// <c>(.*)</c> (the form the Pickle spec's own examples use). A raw regex is anchored at both ends if it is
     /// not already, so it must match the whole step text exactly like a Cucumber Expression does.
     /// Any other pattern is treated as a Cucumber Expression (<c>{int}</c>, <c>{word}</c>,
-    /// <c>{string}</c>, <c>{float}</c>, literal text) and compiled via the vendored
+    /// <c>{string}</c>, <c>{float}</c>, <c>{long}</c>, <c>{double}</c>, <c>{byte}</c>, <c>{}</c>
+    /// (the anonymous type), literal text) and compiled via the vendored
     /// Cucumber Expressions library (Plugins/CucumberExpressions.dll).
     /// </summary>
     // partial: required by [ClearCacheBetweenCodeLoads]'s code generator (Unity analyzer UAC0031), even though
@@ -159,9 +160,10 @@ namespace HamerSoft.Pickle.Editor.Parsing
 
         /// <summary>
         /// Registers the built-in Cucumber Expression parameter types this package supports:
-        /// <c>{int}</c>, <c>{float}</c>, <c>{word}</c>, <c>{string}</c>. The vendored
-        /// CucumberExpressions.dll ships only the parser/compiler and the regex constants for
-        /// these types — it does not ship a default registry, so Pickle provides its own.
+        /// <c>{int}</c>, <c>{float}</c>, <c>{word}</c>, <c>{string}</c>, <c>{long}</c>, <c>{double}</c>,
+        /// <c>{byte}</c>, and <c>{}</c> (the anonymous type). The vendored CucumberExpressions.dll ships
+        /// only the parser/compiler and the regex constants for these types — it does not ship a default
+        /// registry, so Pickle provides its own.
         /// </summary>
         private sealed class BuiltInParameterTypeRegistry : IParameterTypeRegistry
         {
@@ -171,6 +173,10 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 new BuiltInParameterType(ParameterTypeConstants.FloatParameterName, ParameterTypeConstants.FloatParameterRegexpsEn, typeof(double), useForSnippets: true),
                 new BuiltInParameterType(ParameterTypeConstants.WordParameterName, ParameterTypeConstants.WordParameterRegexps, typeof(string), useForSnippets: false),
                 new BuiltInParameterType(ParameterTypeConstants.StringParameterName, ParameterTypeConstants.StringParameterRegexps, typeof(string), useForSnippets: true),
+                new BuiltInParameterType("long", ParameterTypeConstants.IntParameterRegexps, typeof(long), useForSnippets: false),
+                new BuiltInParameterType(ParameterTypeConstants.DoubleParameterName, ParameterTypeConstants.FloatParameterRegexpsEn, typeof(double), useForSnippets: false),
+                new BuiltInParameterType("byte", ParameterTypeConstants.IntParameterRegexps, typeof(byte), useForSnippets: false),
+                new BuiltInParameterType("", new[] { ParameterTypeConstants.AnonymousParameterRegex }, typeof(object), useForSnippets: false),
             };
 
             private readonly HashSet<string> _builtInNames = new HashSet<string>
@@ -179,6 +185,10 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 ParameterTypeConstants.FloatParameterName,
                 ParameterTypeConstants.WordParameterName,
                 ParameterTypeConstants.StringParameterName,
+                "long",
+                ParameterTypeConstants.DoubleParameterName,
+                "byte",
+                "",
             };
 
             private readonly Dictionary<string, (string Pattern, Func<string, object> Converter, object Source, Type ReturnType, Assembly SourceAssembly)> _custom =

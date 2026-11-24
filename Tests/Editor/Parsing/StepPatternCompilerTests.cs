@@ -128,10 +128,42 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
         [TestCase("float")]
         [TestCase("word")]
         [TestCase("string")]
+        [TestCase("long")]
+        [TestCase("double")]
+        [TestCase("byte")]
+        [TestCase("")]
         public void Register_ABuiltInName_Throws(string builtInName)
         {
             Assert.Throws<PickleParameterTypeConflictException>(() =>
                 StepPatternCompiler.Register(builtInName, @"\d+", raw => raw, new object()));
+        }
+
+        [TestCase("long", typeof(long))]
+        [TestCase("double", typeof(double))]
+        [TestCase("byte", typeof(byte))]
+        public void Registry_NewNumericBuiltIns_HaveTheExpectedParameterTypeAndAreNotUsedForSnippets(string name, Type expected)
+        {
+            var type = StepPatternCompiler.Registry.LookupByTypeName(name);
+            Assert.AreEqual(expected, type.ParameterType);
+            Assert.IsFalse(type.UseForSnippets);
+        }
+
+        [Test]
+        public void CompileStep_AnonymousParameter_MatchesAnyText()
+        {
+            var compiled = StepPatternCompiler.CompileStep("I have {} things");
+            CollectionAssert.AreEqual(new[] { "" }, compiled.ParameterTypeNames);
+            var match = compiled.Regex.Match("I have anything at all things");
+            Assert.IsTrue(match.Success);
+            Assert.AreEqual("anything at all", match.Groups[1].Value);
+        }
+
+        [Test]
+        public void Registry_AnonymousParameterType_IsObjectTypedAndNotUsedForSnippets()
+        {
+            var anonymous = StepPatternCompiler.Registry.LookupByTypeName("");
+            Assert.AreEqual(typeof(object), anonymous.ParameterType);
+            Assert.IsFalse(anonymous.UseForSnippets);
         }
 
         [Test]

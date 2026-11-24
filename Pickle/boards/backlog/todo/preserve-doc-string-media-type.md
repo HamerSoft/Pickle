@@ -1,9 +1,9 @@
 ---
 title: Preserve doc string media type
 reporter: Ruben Hamers
-priority: low
 labels:
     - group-6-parsing-model-robustness
+priority: low
 ---
 
 ## Behaviour

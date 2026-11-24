@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using HamerSoft.Pickle.Editor.Parsing;
 
@@ -19,7 +21,9 @@ namespace HamerSoft.Pickle.Editor.Discovery
         /// <summary>
         /// Re-runs the binding's pattern against the step text, converts each capture group to the
         /// matching parameter type, and appends a trailing <see cref="PickleDataTable"/> or docstring
-        /// <c>string</c> parameter when the method declares one.
+        /// <c>string</c> parameter when the method declares one - or, when the method declares a bindable
+        /// typed <c>List&lt;T&gt;</c> or class trailing parameter instead, auto-binds it from the step's
+        /// table (see ADR 0022).
         /// </summary>
         public static object[] Extract(StepBinding binding, PickleStep step)
         {
@@ -70,6 +74,11 @@ namespace HamerSoft.Pickle.Editor.Discovery
                     {
                         throw Mismatch(binding, step, "the method expects a doc string but the step has none");
                     }
+                }
+                else if (step.Table != null && IsAutoBindableTableType(last, out var listElementType))
+                {
+                    hasTrailing = true;
+                    trailing = BindTable(binding, step, last, listElementType, step.Table);
                 }
             }
 
@@ -156,11 +165,79 @@ namespace HamerSoft.Pickle.Editor.Discovery
 
             try
             {
-                return System.Convert.ChangeType(raw, target, CultureInfo.InvariantCulture);
+                return ValueCoercion.ChangeType(raw, target);
             }
             catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
             {
-                throw Mismatch(binding, step, $"could not convert captured value \"{raw}\" to {target.Name}");
+                throw Mismatch(binding, step, $"could not convert captured value \"{raw}\" to {target.Name}: {e.Message}");
+            }
+        }
+
+        private static bool IsAutoBindableTableType(Type t, out Type listElementType)
+        {
+            listElementType = null;
+            if (t == typeof(PickleDataTable) || t == typeof(string) || t == typeof(object))
+                return false;
+
+            Type candidate;
+            if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>))
+            {
+                listElementType = t.GetGenericArguments()[0];
+                candidate = listElementType;
+            }
+            else if (t.IsClass && !t.IsAbstract)
+            {
+                candidate = t;
+            }
+            else
+            {
+                return false;
+            }
+
+            // A candidate that HAS a usable constructor (every value type trivially does; a class needs an
+            // explicit public parameterless one) but has no settable property to receive any table data would
+            // otherwise bind "successfully" into a silently all-default instance (List<int>, List<SomeEnum>,
+            // Dictionary<string,string>) - reject that case here rather than let BindTable produce wrong data.
+            // A candidate with NO usable constructor (e.g. a class with only a parameterized ctor, or `string`,
+            // which has none) is still reported bindable here - BindTable's own MakeGenericMethod call surfaces
+            // that case as a named constructor-violation mismatch instead. For a List<T> element this exactly
+            // preserves the pre-existing behavior; a bare class with no parameterless constructor now reaches
+            // this same named error too, where it previously fell through to the generic capture-count
+            // mismatch - an improvement (a clearer, named error), not a regression, just not separately tested.
+            var hasUsableConstructor = candidate.IsValueType || candidate.GetConstructor(Type.EmptyTypes) != null;
+            var hasSettableProperty = candidate.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Any(p => p.GetSetMethod() != null && p.GetIndexParameters().Length == 0);
+
+            return !hasUsableConstructor || hasSettableProperty;
+        }
+
+        private static object BindTable(StepBinding binding, PickleStep step, Type targetType, Type listElementType, PickleDataTable table)
+        {
+            var isList = listElementType != null;
+            var genericDefinition = typeof(DataTableConverter).GetMethod(
+                isList ? nameof(DataTableConverter.ToList) : nameof(DataTableConverter.ToObject));
+
+            MethodInfo method;
+            try
+            {
+                method = genericDefinition.MakeGenericMethod(isList ? listElementType : targetType);
+            }
+            catch (ArgumentException)
+            {
+                var badType = isList ? listElementType : targetType;
+                var targetDescription = isList ? $"List<{listElementType.Name}>" : targetType.Name;
+                throw Mismatch(binding, step,
+                    $"the method expects a data table bound to {targetDescription}, but {badType.Name} has no public parameterless constructor");
+            }
+
+            try
+            {
+                return method.Invoke(null, new object[] { table });
+            }
+            catch (TargetInvocationException e) when (e.InnerException != null)
+            {
+                ExceptionDispatchInfo.Capture(e.InnerException).Throw();
+                throw; // unreachable
             }
         }
 
