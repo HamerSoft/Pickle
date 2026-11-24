@@ -55,6 +55,42 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void Build_SubstitutesPlaceholders_IntoDataTableCells()
+        {
+            var step = new PickleStep("Given", "the wallet contains", new PickleDataTable(new[] { (IReadOnlyList<string>)new[] { "gold", "<amount>" } }), null);
+            var rows = new List<IReadOnlyDictionary<string, string>> { new Dictionary<string, string> { ["amount"] = "5" } };
+            var scenario = new PickleScenario("Gold pickup", new[] { step }, Array.Empty<string>(), new PickleExamples(new[] { "amount" }, rows));
+
+            var cases = ScenarioStepListBuilder.Build(EmptyFeature, scenario);
+
+            Assert.AreEqual("5", cases[0].Steps[0].Table.Rows[0][1]);
+        }
+
+        [Test]
+        public void Build_SubstitutesPlaceholders_IntoDocStrings()
+        {
+            var step = new PickleStep("Given", "the payload is", null, "{\"amount\": <amount>}");
+            var rows = new List<IReadOnlyDictionary<string, string>> { new Dictionary<string, string> { ["amount"] = "5" } };
+            var scenario = new PickleScenario("Gold pickup", new[] { step }, Array.Empty<string>(), new PickleExamples(new[] { "amount" }, rows));
+
+            var cases = ScenarioStepListBuilder.Build(EmptyFeature, scenario);
+
+            Assert.AreEqual("{\"amount\": 5}", cases[0].Steps[0].DocString);
+        }
+
+        [Test]
+        public void Build_LeavesAnUnmatchedPlaceholder_AsLiteralText_InADataTableCell()
+        {
+            var step = new PickleStep("Given", "the wallet contains", new PickleDataTable(new[] { (IReadOnlyList<string>)new[] { "gold", "<amount>" } }), null);
+            var rows = new List<IReadOnlyDictionary<string, string>> { new Dictionary<string, string> { ["other"] = "5" } };
+            var scenario = new PickleScenario("Gold pickup", new[] { step }, Array.Empty<string>(), new PickleExamples(new[] { "other" }, rows));
+
+            var cases = ScenarioStepListBuilder.Build(EmptyFeature, scenario);
+
+            Assert.AreEqual("<amount>", cases[0].Steps[0].Table.Rows[0][1]);
+        }
+
+        [Test]
         public void Build_ResolvesAndToThePrecedingConcreteKeyword()
         {
             var scenario = new PickleScenario("S", new[]

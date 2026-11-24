@@ -99,7 +99,13 @@ namespace HamerSoft.Pickle.Editor.Execution
         private static PickleStep Substitute(PickleStep step, IReadOnlyDictionary<string, string> row)
         {
             var text = Replace(step.Text, row);
-            return new PickleStep(step.Keyword, text, step.Table, step.DocString);
+            var table = step.Table == null
+                ? null
+                : new PickleDataTable(step.Table.Rows
+                    .Select(r => (IReadOnlyList<string>)r.Select(cell => Replace(cell, row)).ToList())
+                    .ToList());
+            var docString = step.DocString == null ? null : Replace(step.DocString, row);
+            return new PickleStep(step.Keyword, text, table, docString);
         }
 
         /// <summary>Replaces every &lt;col&gt; in <paramref name="text"/> with <c>row[col]</c>; a placeholder with no such column is left as literal text.</summary>
