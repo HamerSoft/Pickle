@@ -78,9 +78,6 @@ namespace HamerSoft.Pickle.Editor.Execution
 
             foreach (var scenario in feature.Scenarios)
             {
-                // Feature tags apply to every scenario in the file, alongside the scenario's own.
-                var tags = feature.Tags.Concat(scenario.Tags).Select(ScenarioStepListBuilder.StripTagPrefix).Distinct().ToList();
-
                 var cases = ScenarioStepListBuilder.Build(feature, scenario);
                 foreach (var scenarioCase in cases)
                 {

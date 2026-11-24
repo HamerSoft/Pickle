@@ -103,6 +103,50 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void Build_LeavesAnUnmatchedPlaceholder_AsLiteralText_InADocString()
+        {
+            var step = new PickleStep("Given", "the payload is", null, "{\"amount\": <amount>}");
+            var rows = new List<IReadOnlyDictionary<string, string>> { new Dictionary<string, string> { ["other"] = "5" } };
+            var scenario = new PickleScenario("Gold pickup", new[] { step }, Array.Empty<string>(), new PickleExamples(new[] { "other" }, rows));
+
+            var cases = ScenarioStepListBuilder.Build(EmptyFeature, scenario);
+
+            Assert.AreEqual("{\"amount\": <amount>}", cases[0].Steps[0].DocString);
+        }
+
+        [Test]
+        public void Build_LeavesAnUnmatchedPlaceholder_AsLiteralText_InTheScenarioOutlinesOwnTitle()
+        {
+            var scenario = OutlineScenario("the player has gold", columns: new[] { "n" }, rows: new[] { Row("3") });
+            scenario = new PickleScenario("Eat <typo> coins", scenario.Steps, scenario.Tags, scenario.Examples);
+
+            var cases = ScenarioStepListBuilder.Build(EmptyFeature, scenario);
+
+            Assert.AreEqual("Eat <typo> coins (n: 3)", cases[0].TestName);
+        }
+
+        [Test]
+        public void Build_SubstitutesEachRow_FromItsOwnExamplesBlock_NotAMergedDictionary()
+        {
+            // Two Examples blocks with different headers, flattened into one PickleExamples the way
+            // GherkinDocumentLoader.MapExamples does: Columns is the union of both blocks' headers, but each
+            // row's dictionary only holds its own block's column.
+            var step = new PickleStep("Given", "the payload is", null, "{\"a\": <a>, \"b\": <b>}");
+            var rows = new List<IReadOnlyDictionary<string, string>>
+            {
+                new Dictionary<string, string> { ["a"] = "1" },
+                new Dictionary<string, string> { ["b"] = "2" }
+            };
+            var scenario = new PickleScenario("Gold pickup", new[] { step }, Array.Empty<string>(),
+                new PickleExamples(new[] { "a", "b" }, rows));
+
+            var cases = ScenarioStepListBuilder.Build(EmptyFeature, scenario);
+
+            Assert.AreEqual("{\"a\": 1, \"b\": <b>}", cases[0].Steps[0].DocString, "row 0 only has column 'a'");
+            Assert.AreEqual("{\"a\": <a>, \"b\": 2}", cases[1].Steps[0].DocString, "row 1 only has column 'b'");
+        }
+
+        [Test]
         public void Build_ResolvesAndToThePrecedingConcreteKeyword()
         {
             var scenario = new PickleScenario("S", new[]
