@@ -1,6 +1,8 @@
 ---
 title: Add more built-in Cucumber Expression parameter types
 reporter: Ruben Hamers
+labels:
+    - group-2-parameter-types-and-table-conversion
 priority: low
 links:
     - type: relates-to
