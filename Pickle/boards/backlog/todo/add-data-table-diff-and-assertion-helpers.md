@@ -2,6 +2,9 @@
 title: Add data table diff and assertion helpers
 reporter: Ruben Hamers
 priority: medium
+links:
+    - type: relates-to
+      card: auto-convert-enums-nullable-types-and-guid-in-step-arguments
 ---
 
 ## Behaviour
