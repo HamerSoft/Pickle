@@ -279,12 +279,12 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         }
 
         [Test]
-        public void ToList_NoRegisteredConverterForThePropertyType_FallsBackToChangeTypeAndFailsLikeAnyUnregisteredEnum()
+        public void ToList_NoRegisteredConverterForThePropertyType_FallsBackToTheBuiltInEnumSupport()
         {
-            // Convert.ChangeType has no enum support - without a registered converter this must fail exactly
-            // as ArgumentExtractor already does for an unregistered enum parameter.
+            // Control case: no custom converter is registered for Shade here, so the built-in enum fallback
+            // (ValueCoercion) must convert the cell.
             var table = new PickleDataTable(new[] { new[] { "color" }, new[] { "crimson" } });
-            Assert.Throws<PickleDataTableConversionException>(() => table.ToList<ShadedItem>());
+            Assert.AreEqual(Shade.Crimson, table.ToList<ShadedItem>()[0].Color);
         }
 
         [Test]
@@ -310,6 +310,56 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
 
             var ex = Assert.Throws<PickleDataTableConversionException>(() => table.ToList<ShadedItem>());
             StringAssert.Contains("not a real shade", ex.Message);
+        }
+    }
+
+    enum CrateHue { Ruby, Sapphire }
+
+    class CrateLabel
+    {
+        public CrateHue Hue { get; set; }
+    }
+
+    class StockLine
+    {
+        public int? Count { get; set; }
+    }
+
+    class AssetRow
+    {
+        public Guid Id { get; set; }
+    }
+
+    public class DataTableConverterBuiltInConversionTests
+    {
+        [Test]
+        public void ToList_EnumColumn_WithNoRegisteredConverter_IsCaseInsensitivelyConverted()
+        {
+            var table = new PickleDataTable(new[] { new[] { "hue" }, new[] { "ruby" } });
+            Assert.AreEqual(CrateHue.Ruby, table.ToList<CrateLabel>()[0].Hue);
+        }
+
+        [Test]
+        public void ToList_NullableIntColumn_AnEmptyCell_ResultsInNull()
+        {
+            var table = new PickleDataTable(new[] { new[] { "count" }, new[] { "" } });
+            Assert.IsNull(table.ToList<StockLine>()[0].Count);
+        }
+
+        [Test]
+        public void ToList_GuidColumn_IsConverted()
+        {
+            var table = new PickleDataTable(new[] { new[] { "id" }, new[] { "3fa85f64-5717-4562-b3fc-2c963f66afa6" } });
+            Assert.AreEqual(Guid.Parse("3fa85f64-5717-4562-b3fc-2c963f66afa6"), table.ToList<AssetRow>()[0].Id);
+        }
+
+        [Test]
+        public void ToList_AnInvalidEnumCell_ThrowsPickleDataTableConversionExceptionNamingTheRowAndColumn()
+        {
+            var table = new PickleDataTable(new[] { new[] { "hue" }, new[] { "ultraviolet" } });
+            var ex = Assert.Throws<PickleDataTableConversionException>(() => table.ToList<CrateLabel>());
+            StringAssert.Contains("row 1", ex.Message.ToLowerInvariant());
+            StringAssert.Contains("hue", ex.Message.ToLowerInvariant());
         }
     }
 }

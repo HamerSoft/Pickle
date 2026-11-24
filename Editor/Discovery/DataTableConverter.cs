@@ -147,7 +147,7 @@ namespace HamerSoft.Pickle.Editor.Discovery
             {
                 try
                 {
-                    value = Convert.ChangeType(raw, property.PropertyType, CultureInfo.InvariantCulture);
+                    value = ValueCoercion.ChangeType(raw, property.PropertyType);
                 }
                 catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
                 {
