@@ -171,7 +171,10 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 new BuiltInParameterType(ParameterTypeConstants.FloatParameterName, ParameterTypeConstants.FloatParameterRegexpsEn, typeof(double), useForSnippets: true),
                 new BuiltInParameterType(ParameterTypeConstants.WordParameterName, ParameterTypeConstants.WordParameterRegexps, typeof(string), useForSnippets: false),
                 new BuiltInParameterType(ParameterTypeConstants.StringParameterName, ParameterTypeConstants.StringParameterRegexps, typeof(string), useForSnippets: true),
-                new BuiltInParameterType("", new[] { ParameterTypeConstants.AnonymousParameterRegex }, typeof(object), useForSnippets: false),
+                new BuiltInParameterType("long", ParameterTypeConstants.IntParameterRegexps, typeof(long), useForSnippets: false),
+                new BuiltInParameterType("double", ParameterTypeConstants.FloatParameterRegexpsEn, typeof(double), useForSnippets: false),
+                new BuiltInParameterType("byte", ParameterTypeConstants.IntParameterRegexps, typeof(byte), useForSnippets: false),
+                new BuiltInParameterType("",new[] { ParameterTypeConstants.AnonymousParameterRegex }, typeof(object), useForSnippets: false),
             };
 
             private readonly HashSet<string> _builtInNames = new HashSet<string>
@@ -180,6 +183,9 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 ParameterTypeConstants.FloatParameterName,
                 ParameterTypeConstants.WordParameterName,
                 ParameterTypeConstants.StringParameterName,
+                "long",
+                "double",
+                "byte",
                 "",
             };
 

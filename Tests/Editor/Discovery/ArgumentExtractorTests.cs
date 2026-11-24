@@ -18,6 +18,9 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         [Given("the quoted-fixture speed is {float}")] public void Speed(double speed) { }
         [Given(@"^the quoted-fixture raw text is (.*)$")] public void Raw(string text) { }
         [Given("the quoted-fixture anything is {}")] public void Anything(object value) { }
+        [Given("the quoted-fixture duration is {long}")] public void Duration(long duration) { }
+        [Given("the quoted-fixture precision is {double}")] public void Precision(double precision) { }
+        [Given("the quoted-fixture size is {byte}")] public void Size(byte size) { }
     }
 
     // [PickleIgnore]-marked so the real production scan (PickleFeatureRun.For, exercised elsewhere by
@@ -131,6 +134,24 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         public void Extract_FloatParameter_IsConvertedToDouble()
         {
             Assert.AreEqual(2.5d, ExtractViaRegistry("the quoted-fixture speed is 2.5")[0]);
+        }
+
+        [Test]
+        public void Extract_LongParameter_IsConverted()
+        {
+            Assert.AreEqual(9000000000L, ExtractViaRegistry("the quoted-fixture duration is 9000000000")[0]);
+        }
+
+        [Test]
+        public void Extract_DoubleParameter_IsConverted()
+        {
+            Assert.AreEqual(3.5d, ExtractViaRegistry("the quoted-fixture precision is 3.5")[0]);
+        }
+
+        [Test]
+        public void Extract_ByteParameter_IsConverted()
+        {
+            Assert.AreEqual((byte)200, ExtractViaRegistry("the quoted-fixture size is 200")[0]);
         }
 
         [Test]
