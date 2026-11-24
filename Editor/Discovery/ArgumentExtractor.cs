@@ -156,11 +156,11 @@ namespace HamerSoft.Pickle.Editor.Discovery
 
             try
             {
-                return System.Convert.ChangeType(raw, target, CultureInfo.InvariantCulture);
+                return ValueCoercion.ChangeType(raw, target);
             }
             catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
             {
-                throw Mismatch(binding, step, $"could not convert captured value \"{raw}\" to {target.Name}");
+                throw Mismatch(binding, step, $"could not convert captured value \"{raw}\" to {target.Name}: {e.Message}");
             }
         }
 

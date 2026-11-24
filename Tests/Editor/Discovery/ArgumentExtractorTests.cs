@@ -9,6 +9,8 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
 {
     enum Hue { Red, Green, Blue }
 
+    enum DoorState { Open, Closed, Locked }
+
     class QuotedFixtureSteps
     {
         [Given("the quoted-fixture name is {string}")] public void Name(string name) { }
@@ -41,6 +43,9 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             public void GivenHue(Hue hue) { }
             public void GivenHueAsLong(long value) { }
             public void GivenThrowingColor(object color) { }
+            public void GivenDoorState(DoorState state) { }
+            public void GivenOptionalAge(int? age) { }
+            public void GivenTicketId(Guid id) { }
         }
 
         [SetUp]
@@ -212,6 +217,40 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
                 typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenHue)), new[] { "hue" });
             Assert.Throws<PickleStepArgumentMismatchException>(() =>
                 ArgumentExtractor.Extract(binding, new PickleStep("Given", "the light turns red", null, null)));
+        }
+
+        [Test]
+        public void Extract_EnumParameter_WithNoRegisteredConverter_IsCaseInsensitivelyConverted()
+        {
+            var binding = MakeBinding(@"^the door is (.*)$", nameof(FakeSteps.GivenDoorState));
+            var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "the door is open", null, null));
+            Assert.AreEqual(DoorState.Open, args[0]);
+        }
+
+        [Test]
+        public void Extract_EnumParameter_WithAnInvalidValue_ThrowsNamingTheValidValues()
+        {
+            var binding = MakeBinding(@"^the door is (.*)$", nameof(FakeSteps.GivenDoorState));
+            var ex = Assert.Throws<PickleStepArgumentMismatchException>(() =>
+                ArgumentExtractor.Extract(binding, new PickleStep("Given", "the door is jammed", null, null)));
+            StringAssert.Contains("Open, Closed, Locked", ex.Message);
+        }
+
+        [Test]
+        public void Extract_NullableIntParameter_WithNoRegisteredConverter_IsConverted()
+        {
+            var binding = MakeBinding(@"^the age is (\d+)$", nameof(FakeSteps.GivenOptionalAge));
+            var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "the age is 42", null, null));
+            Assert.AreEqual(42, args[0]);
+        }
+
+        [Test]
+        public void Extract_GuidParameter_WithNoRegisteredConverter_IsConverted()
+        {
+            var binding = MakeBinding(@"^the ticket id is (.*)$", nameof(FakeSteps.GivenTicketId));
+            var args = ArgumentExtractor.Extract(binding,
+                new PickleStep("Given", "the ticket id is 3fa85f64-5717-4562-b3fc-2c963f66afa6", null, null));
+            Assert.AreEqual(Guid.Parse("3fa85f64-5717-4562-b3fc-2c963f66afa6"), args[0]);
         }
     }
 }
