@@ -1,6 +1,8 @@
 ---
 title: Add the anonymous parameter type
 reporter: Ruben Hamers
+labels:
+    - group-2-parameter-types-and-table-conversion
 priority: low
 ---
 
