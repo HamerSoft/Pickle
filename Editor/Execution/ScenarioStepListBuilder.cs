@@ -7,18 +7,6 @@ using HamerSoft.Pickle.Editor.Parsing;
 
 namespace HamerSoft.Pickle.Editor.Execution
 {
-    /// <summary>Thrown when a Scenario Outline step references a &lt;column&gt; that is not in the Examples row.</summary>
-    public class PickleOutlinePlaceholderException : Exception
-    {
-        public string Column { get; }
-
-        public PickleOutlinePlaceholderException(string column)
-            : base("Scenario Outline step references <" + column + "> but the Examples table has no such column.")
-        {
-            Column = column;
-        }
-    }
-
     /// <summary>One concrete, runnable case of a scenario: a display name plus its fully resolved step list.</summary>
     public class PickleScenarioCase
     {
@@ -57,13 +45,14 @@ namespace HamerSoft.Pickle.Editor.Execution
                 return new[] { new PickleScenarioCase(scenario.Name, steps, tags) };
             }
 
+            var backgroundCount = feature.Background.Count;
             var cases = new List<PickleScenarioCase>();
             var usedNames = new HashSet<string>();
             for (var i = 0; i < scenario.Examples.Rows.Count; i++)
             {
                 var row = scenario.Examples.Rows[i];
-                var rowSteps = steps.Select(step => Substitute(step, row)).ToList();
-                var name = UniqueName(BuildName(scenario.Name, scenario.Examples.Columns, row), usedNames);
+                var rowSteps = steps.Select((step, index) => index < backgroundCount ? step : Substitute(step, row)).ToList();
+                var name = UniqueName(BuildName(Replace(scenario.Name, row), scenario.Examples.Columns, row), usedNames);
                 var rowTags = tags.Concat(scenario.Examples.TagsForRow(i).Select(StripTagPrefix)).Distinct().ToList();
                 cases.Add(new PickleScenarioCase(name, rowSteps, rowTags));
             }
@@ -98,15 +87,20 @@ namespace HamerSoft.Pickle.Editor.Execution
 
         private static PickleStep Substitute(PickleStep step, IReadOnlyDictionary<string, string> row)
         {
-            var text = PlaceholderPattern.Replace(step.Text, match =>
-            {
-                var column = match.Groups[1].Value;
-                if (!row.TryGetValue(column, out var value))
-                    throw new PickleOutlinePlaceholderException(column);
-                return value;
-            });
-            return new PickleStep(step.Keyword, text, step.Table, step.DocString);
+            var text = Replace(step.Text, row);
+            var table = step.Table == null
+                ? null
+                : new PickleDataTable(step.Table.Rows
+                    .Select(r => (IReadOnlyList<string>)r.Select(cell => Replace(cell, row)).ToList())
+                    .ToList());
+            var docString = step.DocString == null ? null : Replace(step.DocString, row);
+            return new PickleStep(step.Keyword, text, table, docString);
         }
+
+        /// <summary>Replaces every &lt;col&gt; in <paramref name="text"/> with <c>row[col]</c>; a placeholder with no such column is left as literal text.</summary>
+        private static string Replace(string text, IReadOnlyDictionary<string, string> row) =>
+            PlaceholderPattern.Replace(text, match =>
+                row.TryGetValue(match.Groups[1].Value, out var value) ? value : match.Value);
 
         static string BuildName(string title, IReadOnlyList<string> columns, IReadOnlyDictionary<string, string> row)
         {

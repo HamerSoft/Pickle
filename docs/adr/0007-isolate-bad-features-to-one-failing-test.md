@@ -1,6 +1,6 @@
 # 0007. Isolate a bad feature file/outline to one failing test
 
-**Status:** Accepted
+**Status:** Partially superseded by [0019](0019-leave-unmatched-scenario-outline-placeholders-literal.md) (the outline-placeholder clause only; the parse-failure isolation decision is unchanged and still Accepted)
 **Date:** 2026-11-05
 
 ## Context
