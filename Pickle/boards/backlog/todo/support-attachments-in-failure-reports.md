@@ -1,9 +1,9 @@
 ---
 title: Support attachments in failure reports
 reporter: Ruben Hamers
-priority: medium
 labels:
     - group-5-reporting-and-execution-visibility
+priority: medium
 links:
     - type: relates-to
       card: report-pending-skipped-and-undefined-step-statuses

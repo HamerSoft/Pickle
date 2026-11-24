@@ -1,9 +1,9 @@
 ---
 title: Add a dry-run mode
 reporter: Ruben Hamers
-priority: low
 labels:
     - group-5-reporting-and-execution-visibility
+priority: low
 links:
     - type: depends-on
       card: report-pending-skipped-and-undefined-step-statuses
