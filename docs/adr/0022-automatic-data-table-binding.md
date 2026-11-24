@@ -43,12 +43,34 @@ private static bool IsAutoBindableTableType(Type t, out Type listElementType)
     listElementType = null;
     if (t == typeof(PickleDataTable) || t == typeof(string) || t == typeof(object))
         return false;
+
+    Type candidate;
     if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>))
     {
         listElementType = t.GetGenericArguments()[0];
-        return true;
+        candidate = listElementType;
     }
-    return t.IsClass && !t.IsAbstract && t.GetConstructor(Type.EmptyTypes) != null;
+    else if (t.IsClass && !t.IsAbstract)
+    {
+        candidate = t;
+    }
+    else
+    {
+        return false;
+    }
+
+    // A candidate that HAS a usable constructor (every value type trivially does; a class needs an
+    // explicit public parameterless one) but has no settable property to receive any table data would
+    // otherwise bind "successfully" into a silently all-default instance (List<int>, List<SomeEnum>,
+    // Dictionary<string,string>) - reject that case here rather than let BindTable produce wrong data.
+    // A candidate with NO usable constructor (e.g. a class with only a parameterized ctor, or `string`,
+    // which has none) is still reported bindable here - BindTable's own MakeGenericMethod call surfaces
+    // that case as a named constructor-violation mismatch instead, exactly as it already does today.
+    var hasUsableConstructor = candidate.IsValueType || candidate.GetConstructor(Type.EmptyTypes) != null;
+    var hasSettableProperty = candidate.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+        .Any(p => p.GetSetMethod() != null && p.GetIndexParameters().Length == 0);
+
+    return !hasUsableConstructor || hasSettableProperty;
 }
 ```
 
@@ -58,10 +80,20 @@ private static bool IsAutoBindableTableType(Type t, out Type listElementType)
   parameter type's target (ADR 0021), not a table-shape request, and it has a public parameterless
   constructor like any class, which would otherwise make it falsely "bindable" and swallow a
   trailing `object` parameter that was never meant to receive a table.
-- A bare value type (`int`, `bool`, an unregistered `enum`) is never `IsClass`, so it is excluded
-  by the final `t.IsClass && ...` check without a dedicated branch - a trailing value-type
-  parameter combined with a table present still falls through to the existing "captured N but
-  declares M" capture-count mismatch, unchanged from before this ADR.
+- A bare value type (`int`, `bool`, an unregistered `enum`) is never `IsClass`, so a trailing one
+  combined with a table present falls through to the existing "captured N but declares M"
+  capture-count mismatch, unchanged from before this ADR - excluding value types from the
+  *plain-class* branch preserves that pre-existing behavior; it is not because a value type is
+  incapable of carrying `[TableColumn]`-annotated properties (it is - `ToList<T>`/`ToObject<T>`,
+  ADR 0018, already support struct targets).
+- A later, separate check rejects a candidate (list-element or plain-class) that has a usable
+  constructor but zero settable, non-indexed public properties - without it, `List<int>`,
+  `List<SomeEnum>`, and `Dictionary<string, string>` would all auto-bind "successfully" into a
+  silently all-default instance, since every value type trivially satisfies `where T : new()` and
+  `Dictionary<,>` has a public parameterless constructor. A candidate with no usable constructor at
+  all (a class with only a parameterized constructor, or `string`, which has none) still reports as
+  bindable here, so `BindTable`'s existing `MakeGenericMethod` constraint-violation handling
+  surfaces it as a named error instead of this check silently swallowing it.
 - A closed `List<T>` is bound via `DataTableConverter.ToList<T>`; any other eligible class is
   bound via `DataTableConverter.ToObject<T>` (ADR 0018) - both reflectively invoked through
   `MakeGenericMethod` + `Invoke`, since `ArgumentExtractor` only knows the target type as a
