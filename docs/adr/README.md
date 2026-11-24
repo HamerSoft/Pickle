@@ -25,7 +25,7 @@ kind of record and don't belong here.
 | [0004](0004-single-coroutine-runner.md) | Funnel all multi-frame execution through one coroutine runner | Accepted |
 | [0005](0005-scenario-scoped-di.md) | Scenario-scoped DI instead of global/static step state | Accepted |
 | [0006](0006-flatten-the-document-model.md) | Flatten the Gherkin document model | Accepted |
-| [0007](0007-isolate-bad-features-to-one-failing-test.md) | Isolate a bad feature file/outline to one failing test | Accepted |
+| [0007](0007-isolate-bad-features-to-one-failing-test.md) | Isolate a bad feature file/outline to one failing test | Partially superseded by [0019](0019-leave-unmatched-scenario-outline-placeholders-literal.md) |
 | [0008](0008-asmdef-enforced-editor-only-exclusion.md) | Enforce Editor-only exclusion via asmdef, not folder convention | Accepted |
 | [0009](0009-generic-scanners-stay-generic.md) | Keep generic scanners generic; filter test-only fixtures only at the production call site | Accepted |
 | [0010](0010-mandatory-reason-to-disable-a-step-or-hook.md) | Require a mandatory, surfaced reason to disable a step/hook | Accepted |
@@ -37,3 +37,4 @@ kind of record and don't belong here.
 | [0016](0016-step-level-hooks.md) | BeforeStep/AfterStep hooks | Accepted |
 | [0017](0017-feature-scoped-hooks.md) | Feature-scoped hooks and a feature-level DI tier | Accepted |
 | [0018](0018-data-table-conversion.md) | Support converting a step's data table to a typed object or list | Accepted |
+| [0019](0019-leave-unmatched-scenario-outline-placeholders-literal.md) | Leave unmatched Scenario Outline placeholders as literal text | Accepted |

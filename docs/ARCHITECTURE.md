@@ -117,8 +117,8 @@ This is where Pickle becomes real NUnit tests.
 
 - **`ScenarioStepListBuilder`** turns one `PickleScenario` into one or more `PickleScenarioCase`s: a
   plain scenario yields one case; a Scenario Outline yields one case per concatenated Examples row,
-  substituting `<column>` placeholders into every step's text. A placeholder with no matching column
-  raises `PickleOutlinePlaceholderException` rather than crashing anything upstream.
+  substituting `<column>` placeholders into every step's text, data table cells, doc strings, and the
+  outline's title. A placeholder with no matching column is left as literal text (ADR 0019).
 - **`GherkinSuiteAttribute : Attribute, IFixtureBuilder`** is the single integration point with
   NUnit. Put on one empty marker class per test assembly, its `BuildFrom` fans every `.feature` file
   under that assembly's folder into a `TestSuite`, one `TestMethod` per scenario case. It builds
@@ -128,8 +128,8 @@ This is where Pickle becomes real NUnit tests.
   method. This has to be a genuine reflected method: Unity's `WorkItemFactory` decides whether to
   pump a test across frames purely by looking at the *real* return type of the backing method, never
   an attribute, so a synthetic or wrapped method would silently run as a plain `[Test]` instead of a
-  frame-pumped `[UnityTest]`. A feature file that fails to parse, or a scenario whose outline can't
-  be expanded, becomes one failing placeholder test instead of aborting the whole suite build.
+  frame-pumped `[UnityTest]`. A feature file that fails to parse becomes one failing placeholder test
+  instead of aborting the whole suite build.
   `PickleFeatureRun` also carries its feature's tags, a lazily-built `FeatureContainer`, its real
   scenario test names, and a `ScheduledCount` - the number of those scenarios `PrettyReportCallbacks`
   counts in the tree `RunStarted` hands it (see Reporting). That tree is Unity's full, *unfiltered*
@@ -251,10 +251,12 @@ quick-reference summary.
   `UnityEditor.TestRunner`/`UnityEngine.TestRunner` and NUnit) are never pulled into a player build —
   Unity's special-cased `Editor` folder convention alone does not cover the PlayMode test assembly,
   which legitimately needs to run in-Editor but must still never ship.
-- **One failing placeholder test beats one crashed suite.** A feature file that fails to parse, or a
-  Scenario Outline whose placeholder has no matching Examples column, is isolated to its own failing
-  test rather than throwing out of `IFixtureBuilder.BuildFrom`, which would otherwise take down every
-  other feature file in the assembly.
+- **One failing placeholder test beats one crashed suite.** A feature file that fails to parse is
+  isolated to its own failing test rather than throwing out of `IFixtureBuilder.BuildFrom`, which
+  would otherwise take down every other feature file in the assembly. A Scenario Outline placeholder
+  with no matching Examples column no longer produces a placeholder test: it is left as literal text
+  (ADR 0019), so the outline builds normally and fails at invocation time as an ordinary
+  undefined-step failure if nothing binds to the literal text.
 
 ## Known, accepted limitations (Phase 1)
 
