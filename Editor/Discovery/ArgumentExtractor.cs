@@ -21,7 +21,9 @@ namespace HamerSoft.Pickle.Editor.Discovery
         /// <summary>
         /// Re-runs the binding's pattern against the step text, converts each capture group to the
         /// matching parameter type, and appends a trailing <see cref="PickleDataTable"/> or docstring
-        /// <c>string</c> parameter when the method declares one.
+        /// <c>string</c> parameter when the method declares one - or, when the method declares a bindable
+        /// typed <c>List&lt;T&gt;</c> or class trailing parameter instead, auto-binds it from the step's
+        /// table (see ADR 0022).
         /// </summary>
         public static object[] Extract(StepBinding binding, PickleStep step)
         {
@@ -176,12 +178,34 @@ namespace HamerSoft.Pickle.Editor.Discovery
             listElementType = null;
             if (t == typeof(PickleDataTable) || t == typeof(string) || t == typeof(object))
                 return false;
+
+            Type candidate;
             if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>))
             {
                 listElementType = t.GetGenericArguments()[0];
-                return true;
+                candidate = listElementType;
             }
-            return t.IsClass && !t.IsAbstract && t.GetConstructor(Type.EmptyTypes) != null;
+            else if (t.IsClass && !t.IsAbstract)
+            {
+                candidate = t;
+            }
+            else
+            {
+                return false;
+            }
+
+            // A candidate that HAS a usable constructor (every value type trivially does; a class needs an
+            // explicit public parameterless one) but has no settable property to receive any table data would
+            // otherwise bind "successfully" into a silently all-default instance (List<int>, List<SomeEnum>,
+            // Dictionary<string,string>) - reject that case here rather than let BindTable produce wrong data.
+            // A candidate with NO usable constructor (e.g. a class with only a parameterized ctor, or `string`,
+            // which has none) is still reported bindable here - BindTable's own MakeGenericMethod call surfaces
+            // that case as a named constructor-violation mismatch instead, exactly as it already does today.
+            var hasUsableConstructor = candidate.IsValueType || candidate.GetConstructor(Type.EmptyTypes) != null;
+            var hasSettableProperty = candidate.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Any(p => p.GetSetMethod() != null && p.GetIndexParameters().Length == 0);
+
+            return !hasUsableConstructor || hasSettableProperty;
         }
 
         private static object BindTable(StepBinding binding, PickleStep step, Type targetType, Type listElementType, PickleDataTable table)
@@ -198,8 +222,9 @@ namespace HamerSoft.Pickle.Editor.Discovery
             catch (ArgumentException)
             {
                 var badType = isList ? listElementType : targetType;
+                var targetDescription = isList ? $"List<{listElementType.Name}>" : targetType.Name;
                 throw Mismatch(binding, step,
-                    $"the method expects a data table bound to {targetType.Name}, but {badType.Name} has no public parameterless constructor");
+                    $"the method expects a data table bound to {targetDescription}, but {badType.Name} has no public parameterless constructor");
             }
 
             try

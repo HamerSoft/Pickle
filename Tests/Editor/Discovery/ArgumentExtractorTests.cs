@@ -70,6 +70,8 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             public void GivenCrateList(string source, List<CrateLine> items) { }
             public void GivenArenaConfig(string name, ArenaConfig config) { }
             public void GivenNoCtorList(string source, List<NoParameterlessCtor> items) { }
+            public void GivenScalarList(string source, List<int> numbers) { }
+            public void GivenDictionaryConfig(string source, Dictionary<string, string> config) { }
         }
 
         [SetUp]
@@ -358,6 +360,24 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             var ex = Assert.Throws<PickleStepArgumentMismatchException>(() =>
                 ArgumentExtractor.Extract(binding, new PickleStep("Given", "a crate of goods", table, null)));
             StringAssert.Contains(nameof(NoParameterlessCtor), ex.Message);
+        }
+
+        [Test]
+        public void Extract_AListOfScalarsTrailingParameter_WithATablePresent_StillThrowsTheCaptureCountMismatch()
+        {
+            var binding = MakeBinding(@"a crate of (.*)", nameof(FakeSteps.GivenScalarList));
+            var table = new PickleDataTable(new[] { new[] { "1" }, new[] { "2" } });
+            Assert.Throws<PickleStepArgumentMismatchException>(() =>
+                ArgumentExtractor.Extract(binding, new PickleStep("Given", "a crate of goods", table, null)));
+        }
+
+        [Test]
+        public void Extract_ADictionaryTrailingParameter_WithATablePresent_StillThrowsTheCaptureCountMismatch()
+        {
+            var binding = MakeBinding(@"a config named (.*)", nameof(FakeSteps.GivenDictionaryConfig));
+            var table = new PickleDataTable(new[] { new[] { "key" }, new[] { "value" } });
+            Assert.Throws<PickleStepArgumentMismatchException>(() =>
+                ArgumentExtractor.Extract(binding, new PickleStep("Given", "a config named settings", table, null)));
         }
 
         [Test]

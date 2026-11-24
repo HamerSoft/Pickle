@@ -21,22 +21,45 @@ namespace HamerSoft.Pickle.Editor.Discovery
             throw new PickleDataTableAssertionException("Tables were not identical:\n" + FormatDiff(expected.Rows, actual.Rows));
         }
 
-        public static void AssertEquals<T>(this PickleDataTable expected, IEnumerable<T> actual) where T : new()
+        public static void AssertEquals<T>(this PickleDataTable expected, IEnumerable<T> actual)
         {
             var headers = expected.Rows.Count > 0 ? expected.Rows[0] : Array.Empty<string>();
-            var properties = DataTableConverter.PropertiesByNormalizedName<T>();
+            var properties = DataTableConverter.PropertiesByNormalizedName<T>(requireSetter: false);
+            var scopeAssembly = typeof(T).Assembly;
+            var actualList = actual.ToList();
             var rows = new List<IReadOnlyList<string>> { headers };
-            foreach (var item in actual)
+
+            for (var i = 0; i < actualList.Count; i++)
             {
+                var item = actualList[i];
+                var expectedRow = i + 1 < expected.Rows.Count ? expected.Rows[i + 1] : null;
                 var row = new string[headers.Count];
                 for (var col = 0; col < headers.Count; col++)
                 {
-                    row[col] = properties.TryGetValue(DataTableConverter.Normalize(headers[col]), out var property)
-                        ? Convert.ToString(property.GetValue(item), CultureInfo.InvariantCulture) ?? ""
-                        : "";
+                    if (!properties.TryGetValue(DataTableConverter.Normalize(headers[col]), out var property))
+                    {
+                        row[col] = "";
+                        continue;
+                    }
+
+                    var actualValue = property.GetValue(item);
+                    var expectedCellText = expectedRow != null && col < expectedRow.Count ? expectedRow[col] : null;
+
+                    if (expectedCellText != null
+                        && DataTableConverter.TryConvertCell(expectedCellText, property.PropertyType, scopeAssembly, out var convertedExpected)
+                        && Equals(convertedExpected, actualValue))
+                    {
+                        row[col] = expectedCellText; // lenient match: normalize to the expected text so the
+                                                      // literal diff below treats this cell as unchanged
+                    }
+                    else
+                    {
+                        row[col] = Convert.ToString(actualValue, CultureInfo.InvariantCulture) ?? "";
+                    }
                 }
                 rows.Add(row);
             }
+
             expected.AssertEquals(new PickleDataTable(rows));
         }
 

@@ -11,6 +11,18 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         public int Qty { get; set; }
     }
 
+    class ReadOnlyStock
+    {
+        public string Name { get; }
+        public int Qty { get; }
+        public ReadOnlyStock(string name, int qty) { Name = name; Qty = qty; }
+    }
+
+    class FlagRow
+    {
+        public bool Active { get; set; }
+    }
+
     public class DataTableAssertTests
     {
         [Test]
@@ -64,6 +76,30 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             var ex = Assert.Throws<PickleDataTableAssertionException>(() => expected.AssertEquals(actual));
             StringAssert.Contains("- | sword | 1 |", ex.Message);
             StringAssert.Contains("+ | sword | 2 |", ex.Message);
+        }
+
+        [Test]
+        public void AssertEqualsGeneric_AGetOnlyProperty_IsComparedCorrectly()
+        {
+            var expected = new PickleDataTable(new[] { new[] { "name", "qty" }, new[] { "sword", "1" } });
+            var actual = new List<ReadOnlyStock> { new ReadOnlyStock("sword", 1) };
+            Assert.DoesNotThrow(() => expected.AssertEquals(actual));
+        }
+
+        [Test]
+        public void AssertEqualsGeneric_ABoolCellWithDifferentCasing_IsTreatedAsEqual()
+        {
+            var expected = new PickleDataTable(new[] { new[] { "active" }, new[] { "true" } });
+            var actual = new List<FlagRow> { new FlagRow { Active = true } };
+            Assert.DoesNotThrow(() => expected.AssertEquals(actual));
+        }
+
+        [Test]
+        public void AssertEqualsGeneric_ABoolCellThatGenuinelyDiffers_StillThrows()
+        {
+            var expected = new PickleDataTable(new[] { new[] { "active" }, new[] { "true" } });
+            var actual = new List<FlagRow> { new FlagRow { Active = false } };
+            Assert.Throws<PickleDataTableAssertionException>(() => expected.AssertEquals(actual));
         }
     }
 }

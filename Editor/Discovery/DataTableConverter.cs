@@ -24,7 +24,8 @@ namespace HamerSoft.Pickle.Editor.Discovery
     }
 
     /// <summary>Converts a step's <see cref="PickleDataTable"/> to typed data, called manually from inside a
-    /// step method's body - <see cref="ArgumentExtractor"/> itself is never involved.</summary>
+    /// step method's body, or automatically by <see cref="ArgumentExtractor"/> when a step method declares a
+    /// bindable typed trailing parameter instead of <see cref="PickleDataTable"/> (see ADR 0022).</summary>
     public static class DataTableConverter
     {
         /// <summary>
@@ -90,17 +91,46 @@ namespace HamerSoft.Pickle.Editor.Discovery
 
         internal static string Normalize(string text) => text.Replace(" ", "").Replace("_", "").ToLowerInvariant();
 
-        internal static Dictionary<string, PropertyInfo> PropertiesByNormalizedName<T>()
+        internal static Dictionary<string, PropertyInfo> PropertiesByNormalizedName<T>(bool requireSetter = true)
         {
             var map = new Dictionary<string, PropertyInfo>();
             foreach (var property in typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance))
             {
-                if (property.GetSetMethod() == null || property.GetIndexParameters().Length > 0)
+                if (requireSetter && property.GetSetMethod() == null)
+                    continue;
+                if (property.GetIndexParameters().Length > 0)
                     continue;
                 var explicitName = property.GetCustomAttribute<TableColumnAttribute>()?.Name;
                 map[Normalize(explicitName ?? property.Name)] = property;
             }
             return map;
+        }
+
+        /// <summary>Converts <paramref name="raw"/> to <paramref name="propertyType"/> the same way <see cref="AssignCell{T}"/>
+        /// does (a registered custom converter first, else <see cref="ValueCoercion"/>), but reports failure via the
+        /// return value instead of throwing - for a caller that wants to compare, not bind.</summary>
+        internal static bool TryConvertCell(string raw, Type propertyType, Assembly scopeAssembly, out object value)
+        {
+            try
+            {
+                if (StepPatternCompiler.TryGetConverterForType(propertyType, scopeAssembly, out var converter))
+                {
+                    var converted = converter(raw);
+                    value = propertyType.IsInstanceOfType(converted)
+                        ? converted
+                        : Convert.ChangeType(converted, propertyType, CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    value = ValueCoercion.ChangeType(raw, propertyType);
+                }
+                return true;
+            }
+            catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException or PickleParameterTypeConflictException)
+            {
+                value = null;
+                return false;
+            }
         }
 
         private static void AssignCell<T>(object instance, PropertyInfo property, string raw, int rowIndex, string columnLabel)
