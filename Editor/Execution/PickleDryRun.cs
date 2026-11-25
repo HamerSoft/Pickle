@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Parsing;
@@ -15,6 +16,29 @@ namespace HamerSoft.Pickle.Editor.Execution
     /// </summary>
     public static class PickleDryRun
     {
+        /// <summary>
+        /// Discovers every loaded, non-dynamic assembly carrying a <see cref="GherkinSuiteAttribute"/> marker type
+        /// and aggregates <see cref="Run"/> across all of them into one combined report. The single entry point
+        /// both the <c>Tools</c> menu item and a CI script's <c>-executeMethod</c> call use - Unity's
+        /// <c>-executeMethod</c> has no way to pass a <see cref="Assembly"/> from the command line, so the
+        /// CI-facing method must be parameterless.
+        /// </summary>
+        public static PickleDryRunReport RunAll()
+        {
+            var failures = new List<PickleDryRunFailure>();
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (assembly.IsDynamic) continue;
+                Type[] types;
+                try { types = assembly.GetTypes(); }
+                catch (ReflectionTypeLoadException) { continue; }
+                if (!types.Any(t => t.IsDefined(typeof(GherkinSuiteAttribute), inherit: false)))
+                    continue;
+                failures.AddRange(Run(assembly).Failures);
+            }
+            return new PickleDryRunReport(failures.Count == 0, failures);
+        }
+
         public static PickleDryRunReport Run(Assembly testAssembly)
         {
             var registry = PickleFeatureRun.For(testAssembly).Steps;

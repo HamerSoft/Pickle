@@ -94,6 +94,23 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             finally { DeleteTempFeature(path); }
         }
 
+        [Test]
+        public void RunAll_AggregatesEveryAssemblyCarryingAGherkinSuiteMarker()
+        {
+            // GherkinSuiteAttributeTests.cs declares `[GherkinSuite] abstract class MarkerForTest { }` directly in
+            // this same test assembly - RunAll's reflection (IsDefined(..., inherit: false)) finds it there without
+            // being told which assembly to look in, so the temp feature below is enough on its own.
+            var path = WriteTempFeature(typeof(DryRunMarker).Assembly,
+                "Feature: F\n  Scenario: S\n    Given a step nobody will ever define\n");
+            try
+            {
+                var report = PickleDryRun.RunAll();
+                Assert.IsFalse(report.Success);
+                Assert.IsTrue(report.Failures.Any(f => f.FeatureName == "F"));
+            }
+            finally { DeleteTempFeature(path); }
+        }
+
         static string WriteTempFeature(Assembly assembly, string content)
         {
             var asmdefPath = CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(assembly.GetName().Name);
