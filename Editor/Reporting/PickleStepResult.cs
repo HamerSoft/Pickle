@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+
 namespace HamerSoft.Pickle.Editor.Reporting
 {
     /// <summary>The outcome status of a single resolved Gherkin step.</summary>
@@ -6,11 +9,13 @@ namespace HamerSoft.Pickle.Editor.Reporting
     /// <summary>The outcome of running a single resolved Gherkin step.</summary>
     public readonly struct PickleStepResult
     {
-        public PickleStepResult(string stepText, PickleStepStatus status, string failureMessage)
+        public PickleStepResult(string stepText, PickleStepStatus status, string failureMessage,
+            IReadOnlyList<PickleAttachment> attachments = null)
         {
             StepText = stepText;
             Status = status;
             FailureMessage = failureMessage;
+            Attachments = attachments ?? Array.Empty<PickleAttachment>();
         }
 
         /// <summary>The step's rendered text, e.g. "the player is standing next to a gold coin".</summary>
@@ -24,5 +29,8 @@ namespace HamerSoft.Pickle.Editor.Reporting
 
         /// <summary>The failure message, when the step did not pass; otherwise <c>null</c>.</summary>
         public string FailureMessage { get; }
+
+        /// <summary>Every attachment recorded by this step's own <c>Attach()</c> calls, in order. Empty, never <c>null</c>.</summary>
+        public IReadOnlyList<PickleAttachment> Attachments { get; }
     }
 }

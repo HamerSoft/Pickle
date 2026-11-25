@@ -36,6 +36,14 @@ namespace HamerSoft.Pickle.Editor.Execution
 
         /// <summary>The step's (or its failing <c>[BeforeStep]</c> hook's) exception, when <see cref="Passed"/> is <c>false</c>; otherwise <c>null</c>.</summary>
         Exception Failure { get; }
+
+        /// <summary>Attaches raw bytes (e.g. a screenshot) to the step currently running - recorded on that step's
+        /// own <see cref="PickleStepResult.Attachments"/>. Written to disk immediately (see <see cref="Reporting.AttachmentStore"/>).</summary>
+        void Attach(byte[] data, string mediaType, string name = null);
+
+        /// <summary>Attaches a file already on disk, inferring its media type from its extension. Like the
+        /// byte-based overload, lands on the step currently running.</summary>
+        void Attach(string filePath, string name = null);
     }
 
     /// <summary>
@@ -57,6 +65,16 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// hook/step's own pumped <see cref="IEnumerator"/> only - not from a reference stashed and read later.
         /// </summary>
         bool? Passed { get; }
+
+        /// <summary>Attaches raw bytes (e.g. a screenshot) to the whole scenario - recorded on
+        /// <see cref="PickleScenarioResult.Attachments"/>, not on any individual step's own. For a
+        /// <c>[BeforeStep]</c>/<c>[AfterStep]</c> hook's own attachment, use <see cref="IStepContext.Attach(byte[], string, string)"/>
+        /// instead. Written to disk immediately (see <see cref="Reporting.AttachmentStore"/>).</summary>
+        void Attach(byte[] data, string mediaType, string name = null);
+
+        /// <summary>Attaches a file already on disk, inferring its media type from its extension. Like the
+        /// byte-based overload, lands on the whole scenario.</summary>
+        void Attach(string filePath, string name = null);
     }
 
     /// <summary>
@@ -83,13 +101,30 @@ namespace HamerSoft.Pickle.Editor.Execution
     {
         private sealed class PickleStepContext : IStepContext
         {
+            private readonly string _scenarioName;
+
+            // Lives for the whole scenario (one PickleStepContext instance is reused across every step) - never
+            // reset per-step, unlike Attachments itself, so two attachments from two different steps in the same
+            // scenario always get distinct file names rather than silently overwriting each other.
+            private int _attachmentCount;
+
+            public PickleStepContext(string scenarioName) => _scenarioName = scenarioName;
             public PickleStep Step { get; set; }
             public bool? Passed { get; set; }
             public Exception Failure { get; set; }
+            public List<PickleAttachment> Attachments { get; set; } = new();
+
+            public void Attach(byte[] data, string mediaType, string name = null) =>
+                Attachments.Add(AttachmentStore.Save(_scenarioName, "step", _attachmentCount++, data, mediaType, name));
+
+            public void Attach(string filePath, string name = null) =>
+                Attachments.Add(AttachmentStore.SaveFromFile(_scenarioName, "step", _attachmentCount++, filePath, name));
         }
 
         private sealed class PickleScenarioContext : IScenarioContext
         {
+            private int _attachmentCount;
+
             public PickleScenarioContext(string name, IReadOnlyList<string> tags)
             {
                 Name = name;
@@ -99,6 +134,13 @@ namespace HamerSoft.Pickle.Editor.Execution
             public string Name { get; }
             public IReadOnlyList<string> Tags { get; }
             public bool? Passed { get; set; }
+            public List<PickleAttachment> Attachments { get; } = new();
+
+            public void Attach(byte[] data, string mediaType, string name = null) =>
+                Attachments.Add(AttachmentStore.Save(Name, "scenario", _attachmentCount++, data, mediaType, name));
+
+            public void Attach(string filePath, string name = null) =>
+                Attachments.Add(AttachmentStore.SaveFromFile(Name, "scenario", _attachmentCount++, filePath, name));
         }
 
         /// <summary>Prefix of the report entry for a failed before-scenario hook ("[BeforeScenario] Type.Method").</summary>
@@ -325,7 +367,8 @@ namespace HamerSoft.Pickle.Editor.Execution
                 {
                     FeatureName = featureName,
                     ScenarioTestName = scenarioCase.TestName,
-                    Steps = stepResults
+                    Steps = stepResults,
+                    Attachments = scenarioContext?.Attachments ?? new List<PickleAttachment>()
                 };
                 ReportAccumulator.Record(result);
 
@@ -417,7 +460,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             {
                 // Registered before the before-scenario hooks run (not just before the per-step loop) so a hook
                 // class that mixes scenario- and step-level hooks and injects IStepContext resolves from either.
-                var stepContext = new PickleStepContext();
+                var stepContext = new PickleStepContext(scenarioCase.TestName);
                 container.Register<IStepContext>(stepContext);
 
                 scenarioContext = new PickleScenarioContext(scenarioCase.TestName, scenarioCase.Tags);
@@ -481,6 +524,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                             stepContext.Step = step;
                             stepContext.Passed = null;
                             stepContext.Failure = null;
+                            stepContext.Attachments = new List<PickleAttachment>();
 
                             Exception stepOutcomeFailure = null;
 
@@ -541,7 +585,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                                 var status = stepOutcomeFailure == null ? PickleStepStatus.Passed
                                     : stepOutcomeFailure is PickleMissingStepException ? PickleStepStatus.Undefined
                                     : PickleStepStatus.Failed;
-                                stepResults.Add(new PickleStepResult(step.Text, status, stepOutcomeFailure?.Message));
+                                stepResults.Add(new PickleStepResult(step.Text, status, stepOutcomeFailure?.Message, stepContext.Attachments));
                             }
 
                             stepContext.Passed = stepOutcomeFailure == null;
@@ -702,8 +746,9 @@ namespace HamerSoft.Pickle.Editor.Execution
             // (see MixedScopeHooks for the precedent of mixing step/feature-level hooks on one class) must resolve
             // here exactly as it does on the normal path, not just when the run happens to go unfiltered.
             var container = feature.BuildScenarioContainer();
-            container.Register<IStepContext>(new PickleStepContext());
-            container.Register<IScenarioContext>(new PickleScenarioContext("[AfterFeature, forced]", feature.FeatureTags));
+            container.Register<IStepContext>(new PickleStepContext(feature.FeatureName));
+            var scenarioContext = new PickleScenarioContext("[AfterFeature, forced]", feature.FeatureTags);
+            container.Register<IScenarioContext>(scenarioContext);
             var finished = false;
             try
             {
@@ -756,7 +801,8 @@ namespace HamerSoft.Pickle.Editor.Execution
                     {
                         FeatureName = feature.FeatureName,
                         ScenarioTestName = "[AfterFeature, forced]",
-                        Steps = stepResults
+                        Steps = stepResults,
+                        Attachments = scenarioContext.Attachments
                     });
                 }
             }
