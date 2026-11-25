@@ -208,6 +208,20 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         public void After() => _context.Attach(new byte[] { 3 }, "image/png");
     }
 
+    /// <summary>An [AfterFeature] hook that attaches, then fails - used to pin that
+    /// RunAfterFeatureAndRecord's forced-backstop path threads its own PickleScenarioContext's
+    /// Attachments into the PickleScenarioResult it records, not just the normal Run path.</summary>
+    class AttachingThenThrowingAfterFeatureHook
+    {
+        private readonly IScenarioContext _context;
+        public AttachingThenThrowingAfterFeatureHook(IScenarioContext context) => _context = context;
+        public void After()
+        {
+            _context.Attach(new byte[] { 7 }, "image/png", "forced-attach");
+            throw new InvalidOperationException("after boom");
+        }
+    }
+
     [TestFixture]
     public class ScenarioRunnerTests
     {
@@ -1067,6 +1081,26 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
 
             var recorded = ReportAccumulator.Drain().Single();
             StringAssert.StartsWith("[AfterFeature] ExplicitHooks.ThrowingAfter", recorded.Steps[0].StepText);
+        }
+
+        [Test]
+        public void RunAfterFeatureAndRecord_WhenAHookAttachesAndFails_RecordsTheAttachmentOnTheForcedScenarioResult()
+        {
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            feature.SetScheduledCount(2);
+            var hooks = new HookRegistry();
+            hooks.AddAfterFeature(typeof(AttachingThenThrowingAfterFeatureHook).GetMethod(nameof(AttachingThenThrowingAfterFeatureHook.After)));
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), "F",
+                Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+            ReportAccumulator.Drain();
+
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("Pickle: \\[AfterFeature\\].*failed for feature 'F'"));
+            LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("InvalidOperationException: after boom"));
+            ScenarioRunner.RunPendingAfterFeatures();
+
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.AreEqual("forced-attach", recorded.Attachments.Single().Name);
         }
 
         [Test]
