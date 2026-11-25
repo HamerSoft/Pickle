@@ -255,6 +255,14 @@ namespace HamerSoft.Pickle.Tests.Editor.Reporting
         }
 
         [Test]
+        public void RunFinished_AlsoWritesTheHtmlReport()
+        {
+            new PrettyReportCallbacks.Callbacks().RunFinished(null);
+            var htmlPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "pickle-report.html"));
+            Assert.IsTrue(File.Exists(htmlPath));
+        }
+
+        [Test]
         public void RunFinished_RunsEveryKnownRegistrysAfterTestRunHooks()
         {
             var feature = new PickleFeatureRun("F", GetType().Assembly);
