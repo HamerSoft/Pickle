@@ -25,6 +25,13 @@ namespace HamerSoft.Pickle.Editor.Reporting
         private static readonly string HtmlReportPath =
             Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "pickle-report.html"));
 
+        /// <summary>
+        /// The Cucumber Messages (NDJSON) report's fixed location: "&lt;project&gt;/Logs/pickle-report.ndjson",
+        /// alongside <see cref="ReportPath"/> and <see cref="HtmlReportPath"/>.
+        /// </summary>
+        private static readonly string CucumberMessagesReportPath =
+            Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "pickle-report.ndjson"));
+
         // CreateInstance<TestRunnerApi>() is main-thread-only. A static constructor's own thread is no longer
         // guaranteed to be the main thread under CoreCLR (see docs/CORECLR_SUPPORT.md topic #2), so this avoids
         // static-constructor timing entirely: Unity invokes an [InitializeOnLoadMethod] directly, on the main
@@ -61,6 +68,7 @@ namespace HamerSoft.Pickle.Editor.Reporting
                 var drained = ReportAccumulator.Drain();
                 PrettyReportWriter.WriteToFile(drained, ReportPath);
                 HtmlReportWriter.WriteToFile(drained, HtmlReportPath);
+                CucumberMessagesReportWriter.WriteToFile(drained, CucumberMessagesReportPath);
             }
 
             public void TestStarted(ITestAdaptor test)
