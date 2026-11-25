@@ -27,9 +27,15 @@ ScenarioRunner.Run(...)                             (Execution)
      |  StepRegistry.Match + ArgumentExtractor.Extract + CoroutineRunner.Invoke
      v
 user step methods  <-- ScenarioContainer (per-scenario DI)
-     |
+     |  IStepContext/IScenarioContext.Attach -> AttachmentStore (Logs/pickle-attachments/)
      v
-PickleScenarioResult -> ReportAccumulator -> PrettyReportWriter   (Reporting)
+PickleScenarioResult (per-step PickleStepStatus + attachments) -> ReportAccumulator   (Reporting)
+     |  one Drain() at RunFinished
+     +--> PrettyReportWriter            -> Logs/pickle-report.txt
+     +--> HtmlReportWriter              -> Logs/pickle-report.html
+     +--> CucumberMessagesReportWriter  -> Logs/pickle-report.ndjson
+
+PickleDryRun.Run/RunAll: .feature -> ScenarioStepListBuilder -> StepRegistry.Match only (no execution)
 ```
 
 ## Layers
@@ -262,12 +268,26 @@ the accumulator through
 pass-fail report alongside Unity's own editor log. See ADR 0017 and the spec's "Addendum
 (post-implementation correction)" for the full story.
 
+The same single drain also feeds `HtmlReportWriter` (`Logs/pickle-report.html`, one self-contained page
+with every attachment inlined as a base64 data URI) and `CucumberMessagesReportWriter`
+(`Logs/pickle-report.ndjson`, a best-effort Cucumber Messages-shaped subset, not full protocol fidelity) -
+see ADR 0031. Each recorded step carries a `PickleStepStatus` (`Passed`/`Failed`/`Skipped`/`Undefined` -
+steps after a failure are recorded as `Skipped`, an unbound step as `Undefined`; ADR 0028), shown by
+`PrettyReportWriter` as `✔`/`✘`/`-`/`?`. `IStepContext.Attach`/`IScenarioContext.Attach` write bytes or a
+file straight to disk through `AttachmentStore` (`Logs/pickle-attachments/<feature - scenario>/`) and
+record a `PickleAttachment` on the step's or scenario's result (ADR 0029).
+
 ### Tooling (`Editor/Tooling`)
 
 `GherkinSuiteScaffolder` adds a `Tools/HamerSoft/Pickle/Add Gherkin Suite Marker` menu item: select a test
 assembly's folder, and it writes the one concrete `[GherkinSuite]` marker class that assembly needs,
 deriving its namespace by walking up to the nearest `.asmdef` and converting that assembly's name
 (falling back to the folder name when no `.asmdef` is found).
+
+`DryRunMenu` adds `Tools/HamerSoft/Pickle/Dry Run`, which calls `PickleDryRun.RunAll()` (also the
+parameterless `-executeMethod` entry point for CI): it parses every feature file of every assembly carrying a
+`[GherkinSuite]` marker and matches each step against the step registry without running any scenario or hook,
+reporting undefined/ambiguous steps and parse failures (ADR 0030).
 
 ## Key design decisions
 

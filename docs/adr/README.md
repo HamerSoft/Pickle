@@ -46,3 +46,7 @@ kind of record and don't belong here.
 | [0025](0025-scenario-context.md) | Expose IScenarioContext to every hook tier | Accepted |
 | [0026](0026-tag-expressions-for-hooks-and-filtering.md) | and/or/not/parens tag expressions for hooks and CI scenario filtering | Accepted |
 | [0027](0027-run-wide-hooks-and-run-container.md) | BeforeTestRun/AfterTestRun hooks and a run-scoped DI tier | Accepted |
+| [0028](0028-step-statuses.md) | Step statuses: Passed, Failed, Skipped, Undefined | Accepted |
+| [0029](0029-attachments.md) | Attach files and screenshots to a step or scenario | Accepted |
+| [0030](0030-dry-run-mode.md) | Dry-run mode: check step bindings without executing scenarios | Accepted |
+| [0031](0031-report-formats.md) | HTML and Cucumber Messages (NDJSON) report formats | Accepted |

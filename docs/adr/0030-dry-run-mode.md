@@ -80,7 +80,7 @@ matching pass; this task adds `RunAll()`, the parameterless aggregation entry po
 
 - `docs/superpowers/plans/2026-11-25-group-5-reporting-and-execution-visibility.md`
 - `docs/superpowers/specs/2026-11-25-group-5-reporting-and-execution-visibility-design.md`
-- Board card: `Pickle/boards/backlog/todo/add-a-dry-run-mode.md`
+- Board card: `Pickle/boards/backlog/done/add-a-dry-run-mode.md`
 - `Editor/Execution/PickleDryRun.cs` (`Run`, `RunAll`, `PickleDryRunReport`,
   `PickleDryRunFailure`), `Editor/Execution/GherkinSuiteAttribute.cs` (`PickleFeatureRun.For`,
   widened to `internal`), `Editor/Tooling/DryRunMenu.cs` (the `Tools/HamerSoft/Pickle/Dry Run`

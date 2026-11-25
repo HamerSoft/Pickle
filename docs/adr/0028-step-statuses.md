@@ -84,7 +84,7 @@ render anything meaningful.
 
 - `docs/superpowers/plans/2026-11-25-group-5-reporting-and-execution-visibility.md`
 - `docs/superpowers/specs/2026-11-25-group-5-reporting-and-execution-visibility-design.md`
-- Board card: `Pickle/boards/backlog/todo/report-pending-skipped-and-undefined-step-statuses.md`
+- Board card: `Pickle/boards/backlog/done/report-pending-skipped-and-undefined-step-statuses.md`
 - `Editor/Reporting/PickleStepResult.cs` (`PickleStepStatus`, `PickleStepResult.Passed`),
   `Editor/Execution/ScenarioRunner.cs` (the per-step status computation, the indexed step loop and
   its post-loop `Skipped` recording)

@@ -94,7 +94,7 @@ This task built on two pieces already in place from earlier in this same plan:
 
 - `docs/superpowers/plans/2026-11-25-group-5-reporting-and-execution-visibility.md`
 - `docs/superpowers/specs/2026-11-25-group-5-reporting-and-execution-visibility-design.md`
-- Board card: `Pickle/boards/backlog/todo/support-attachments-in-failure-reports.md`
+- Board card: `Pickle/boards/backlog/done/support-attachments-in-failure-reports.md`
 - `Editor/Reporting/PickleAttachment.cs`, `Editor/Reporting/AttachmentStore.cs` (Task 4)
 - `Editor/Execution/ScenarioRunner.cs` (`IStepContext.Attach`/`IScenarioContext.Attach`,
   `PickleStepContext`/`PickleScenarioContext`), `Editor/Reporting/PickleStepResult.cs`,
