@@ -81,6 +81,9 @@ namespace HamerSoft.Pickle.Editor.Execution
                 var cases = ScenarioStepListBuilder.Build(feature, scenario);
                 foreach (var scenarioCase in cases)
                 {
+                    if (!PickleTagFilter.Matches(scenarioCase.Tags))
+                        continue;
+
                     var testName = UniqueName(scenarioCase.TestName, usedTestNames);
                     var test = BuildScenarioTest(markerType, suite, testName, run, scenarioCase);
                     run.ScenarioTestNames.Add(test.FullName);
@@ -222,7 +225,7 @@ namespace HamerSoft.Pickle.Editor.Execution
 
         public HookRegistry Hooks => Registries.Hooks;
 
-        public FeatureContainer FeatureContainer => _featureContainer ??= new FeatureContainer();
+        public FeatureContainer FeatureContainer => _featureContainer ??= new FeatureContainer(ScenarioRunner.CurrentRunContainer);
 
         public int? ScheduledCount { get; private set; }
         int _started;
@@ -276,6 +279,11 @@ namespace HamerSoft.Pickle.Editor.Execution
             var container = new ScenarioContainer(FeatureContainer);
             container.Register(Registry);
             container.Register<IStepClock>(new UnityStepClock());
+            // Explicit, not left to the Resolve fallback chain: a class injecting RunContainer directly (not
+            // something registered *into* it) would otherwise never find it registered at any tier and get a
+            // fresh, auto-constructed instance instead - the same gap fixed for the run-level ScenarioContainer
+            // in ScenarioRunner.RunScenarioContainer.
+            container.Register(ScenarioRunner.CurrentRunContainer);
             return container;
         }
 

@@ -4,6 +4,8 @@ using System.Reflection;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Execution;
 using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace HamerSoft.Pickle.Tests.Editor.Execution
 {
@@ -78,6 +80,38 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         [BeforeFeature("@needs-data")] public void NeedsDataOnly() => Calls.Add("needs-data");
     }
 
+    [PickleIgnore]
+    class OrderedHooks
+    {
+        public static List<string> Calls = new();
+        [BeforeScenario(Order = 2)] public void Second() => Calls.Add("second");
+        [BeforeScenario(Order = 1)] public void First() => Calls.Add("first");
+        [BeforeScenario] public void Default() => Calls.Add("default"); // Order defaults to 0
+    }
+
+    [PickleIgnore]
+    class ExpressionScopedHooks
+    {
+        public static List<string> Calls = new();
+        [BeforeScenario(Expression = "@ui and not @slow")] public void UiButNotSlow() => Calls.Add("ui-not-slow");
+    }
+
+    [PickleIgnore]
+    class ConflictingTagsAndExpressionHook
+    {
+        public static List<string> Calls = new();
+        [BeforeScenario("ui", Expression = "@ui")] public void Conflicting() => Calls.Add("conflicting");
+    }
+
+    [PickleIgnore]
+    class RunLevelHooks
+    {
+        public static List<string> Calls = new();
+        [BeforeTestRun(Order = 2)] public void Second() => Calls.Add("second");
+        [BeforeTestRun(Order = 1)] public void First() => Calls.Add("first");
+        [AfterTestRun] public void After() => Calls.Add("after");
+    }
+
     [TestFixture]
     public class HookRegistryTests
     {
@@ -86,6 +120,10 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         {
             FakeHooks.Calls.Clear();
             var registry = new HookRegistry();
+            // A full assembly scan also reaches ConflictingTagsAndExpressionHook (a deliberately conflicting
+            // fixture used by a dedicated test below) and logs its conflict - expected here too, or Unity's
+            // strict unhandled-log-message check fails this unrelated test.
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("ConflictingTagsAndExpressionHook\\.Conflicting"));
             registry.ScanAssembly(typeof(FakeHooks).Assembly);
 
             var e = registry.RunBeforeScenario(new ScenarioContainer());
@@ -100,6 +138,8 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         {
             FakeHooks.Calls.Clear();
             var registry = new HookRegistry();
+            // Same as above - the filter here excludes FakeHooks specifically, not ConflictingTagsAndExpressionHook.
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("ConflictingTagsAndExpressionHook\\.Conflicting"));
             registry.ScanAssembly(typeof(FakeHooks).Assembly, t => t != typeof(FakeHooks));
 
             var e = registry.RunBeforeScenario(new ScenarioContainer());
@@ -481,6 +521,93 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             var hit = registry.RunBeforeFeature(new ScenarioContainer(), new[] { "slow" });
             while (hit.MoveNext()) { }
             Assert.AreEqual(new[] { "before-feature" }, FakeFeatureHooks.Calls);
+        }
+
+        [Test]
+        public void RunBeforeScenario_RunsHooksInOrderAscending_RegardlessOfDeclarationOrder()
+        {
+            OrderedHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(OrderedHooks));
+            var e = registry.RunBeforeScenario(new ScenarioContainer());
+            while (e.MoveNext()) { }
+            Assert.AreEqual(new[] { "default", "first", "second" }, OrderedHooks.Calls);
+        }
+
+        [Test]
+        public void AddBeforeScenario_ExplicitOrderParameter_IsHonored()
+        {
+            OrderedHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.AddBeforeScenario(typeof(OrderedHooks).GetMethod(nameof(OrderedHooks.Second)), order: 1);
+            registry.AddBeforeScenario(typeof(OrderedHooks).GetMethod(nameof(OrderedHooks.First)), order: 2);
+            var e = registry.RunBeforeScenario(new ScenarioContainer());
+            while (e.MoveNext()) { }
+            Assert.AreEqual(new[] { "second", "first" }, OrderedHooks.Calls); // Second has order:1, runs first
+        }
+
+        [Test]
+        public void RunBeforeScenario_ExpressionScopedHook_RunsOnlyWhenTheExpressionIsSatisfied()
+        {
+            ExpressionScopedHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(ExpressionScopedHooks));
+
+            var matching = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "ui" });
+            while (matching.MoveNext()) { }
+            Assert.AreEqual(new[] { "ui-not-slow" }, ExpressionScopedHooks.Calls);
+
+            ExpressionScopedHooks.Calls.Clear();
+            var nonMatching = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "ui", "slow" });
+            while (nonMatching.MoveNext()) { }
+            CollectionAssert.IsEmpty(ExpressionScopedHooks.Calls);
+        }
+
+        [Test]
+        public void ScanType_AHookWithBothTagsAndExpression_LogsAndIsNeverRegistered()
+        {
+            ConflictingTagsAndExpressionHook.Calls.Clear();
+            var registry = new HookRegistry();
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("ConflictingTagsAndExpressionHook\\.Conflicting"));
+            registry.ScanType(typeof(ConflictingTagsAndExpressionHook));
+
+            var e = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "ui" });
+            while (e.MoveNext()) { }
+            CollectionAssert.IsEmpty(ConflictingTagsAndExpressionHook.Calls, "a Tags+Expression conflict must never register the hook");
+        }
+
+        [Test]
+        public void AddBeforeScenario_ExplicitExpressionParameter_IsHonored()
+        {
+            ExpressionScopedHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.AddBeforeScenario(typeof(ExpressionScopedHooks).GetMethod(nameof(ExpressionScopedHooks.UiButNotSlow)),
+                expression: "@ui and not @slow");
+            var e = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "ui" });
+            while (e.MoveNext()) { }
+            Assert.AreEqual(new[] { "ui-not-slow" }, ExpressionScopedHooks.Calls);
+        }
+
+        [Test]
+        public void RunBeforeTestRun_RunsHooksInOrderAscending()
+        {
+            RunLevelHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(RunLevelHooks));
+            var e = registry.RunBeforeTestRun(new ScenarioContainer());
+            while (e.MoveNext()) { }
+            Assert.AreEqual(new[] { "first", "second" }, RunLevelHooks.Calls);
+        }
+
+        [Test]
+        public void RunAfterTestRun_RunsTheAfterTestRunHook()
+        {
+            RunLevelHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(RunLevelHooks));
+            var e = registry.RunAfterTestRun(new ScenarioContainer());
+            while (e.MoveNext()) { }
+            Assert.AreEqual(new[] { "after" }, RunLevelHooks.Calls);
         }
     }
 }

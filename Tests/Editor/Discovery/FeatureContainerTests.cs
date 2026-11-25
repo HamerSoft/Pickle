@@ -24,5 +24,26 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             Assert.IsFalse(container.TryResolve(typeof(PlayerContext), out var resolved));
             Assert.IsNull(resolved);
         }
+
+        [Test]
+        public void TryResolve_NothingRegisteredLocally_FallsBackToTheRunContainerParent()
+        {
+            var run = new RunContainer();
+            run.Register(42);
+            var feature = new FeatureContainer(run);
+            Assert.IsTrue(feature.TryResolve(typeof(int), out var instance));
+            Assert.AreEqual(42, instance);
+        }
+
+        [Test]
+        public void TryResolve_ARegisteredInstance_TakesPrecedenceOverTheRunContainerParent()
+        {
+            var run = new RunContainer();
+            run.Register(1);
+            var feature = new FeatureContainer(run);
+            feature.Register(2);
+            Assert.IsTrue(feature.TryResolve(typeof(int), out var instance));
+            Assert.AreEqual(2, instance);
+        }
     }
 }

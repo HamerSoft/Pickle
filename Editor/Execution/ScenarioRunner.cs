@@ -39,6 +39,27 @@ namespace HamerSoft.Pickle.Editor.Execution
     }
 
     /// <summary>
+    /// What the running scenario is and how it's turned out so far - resolvable via <see cref="ScenarioContainer"/>
+    /// constructor injection from any hook tier, the same way <see cref="IStepContext"/> already is.
+    /// </summary>
+    public interface IScenarioContext
+    {
+        /// <summary>The scenario's own stable test name (see <c>ScenarioStepListBuilder</c>).</summary>
+        string Name { get; }
+
+        /// <summary>Every tag this scenario carries (feature + scenario + Examples-row tags, stripped and deduplicated).</summary>
+        IReadOnlyList<string> Tags { get; }
+
+        /// <summary>
+        /// <c>null</c> until the scenario's outcome is known - <c>true</c> inside a passing <c>[AfterScenario]</c>
+        /// hook, <c>false</c> inside a failing one, and still <c>null</c> inside every <c>[BeforeScenario]</c> hook.
+        /// Same read-safety caveat as <see cref="IStepContext"/>: safe to read synchronously or from within the
+        /// hook/step's own pumped <see cref="IEnumerator"/> only - not from a reference stashed and read later.
+        /// </summary>
+        bool? Passed { get; }
+    }
+
+    /// <summary>
     /// Runs one <see cref="PickleScenarioCase"/>'s steps in order: a before-scenario hook pass, then each
     /// step (matched, argument-bound, invoked, and pumped if it returns a coroutine), then an after-scenario
     /// hook pass, recording the outcome to <see cref="ReportAccumulator"/> and rethrowing the first failure so
@@ -65,6 +86,19 @@ namespace HamerSoft.Pickle.Editor.Execution
             public PickleStep Step { get; set; }
             public bool? Passed { get; set; }
             public Exception Failure { get; set; }
+        }
+
+        private sealed class PickleScenarioContext : IScenarioContext
+        {
+            public PickleScenarioContext(string name, IReadOnlyList<string> tags)
+            {
+                Name = name;
+                Tags = tags;
+            }
+
+            public string Name { get; }
+            public IReadOnlyList<string> Tags { get; }
+            public bool? Passed { get; set; }
         }
 
         /// <summary>Prefix of the report entry for a failed before-scenario hook ("[BeforeScenario] Type.Method").</summary>
@@ -121,6 +155,37 @@ namespace HamerSoft.Pickle.Editor.Execution
         // firing at most once per BeforeFeature is true by construction rather than depending on each site's own bookkeeping.
         private static bool UnregisterPendingAfterFeature(PickleFeatureRun feature) => PendingAfterFeature.Remove(feature);
 
+        // The run-scoped DI tier (ADR-pending: run-wide hooks) and the one ScenarioContainer [BeforeTestRun]/
+        // [AfterTestRun] hooks are resolved against for the whole run - built fresh at RunBeforeTestRun, so a
+        // [BeforeTestRun] hook's own Register<T>() call is visible to [AfterTestRun] even with nothing put into
+        // CurrentRunContainer itself.
+        private static RunContainer _currentRunContainer;
+        private static ScenarioContainer _runScenarioContainer;
+
+        /// <summary>The current run's <see cref="RunContainer"/>, lazily created on first access - so a direct
+        /// <see cref="Run"/> caller bypassing the Test Runner (e.g. this file's own tests) still gets a working
+        /// instance, just without a real run boundary. <see cref="RunBeforeTestRun"/> resets it to a fresh
+        /// instance at the start of every genuine Test Runner invocation.</summary>
+        internal static RunContainer CurrentRunContainer => _currentRunContainer ??= new RunContainer();
+
+        private static ScenarioContainer RunScenarioContainer()
+        {
+            if (_runScenarioContainer == null)
+            {
+                // Parented on a FeatureContainer wrapping CurrentRunContainer - not just given the RunContainer
+                // instance directly - so Resolve's existing parent-fallback chain (ScenarioContainer ->
+                // FeatureContainer -> RunContainer) reaches whatever a [BeforeTestRun] hook registered *into*
+                // RunContainer, not only RunContainer itself. Without this, a sibling [AfterTestRun] class
+                // constructor-injecting a type registered into RunContainer got a fresh, auto-constructed
+                // instance instead of the real one - code review finding, fixed with a test (see
+                // AfterTestRun_CanConstructorInject_WhatBeforeTestRunRegisteredIntoRunContainer).
+                _runScenarioContainer = new ScenarioContainer(new FeatureContainer(CurrentRunContainer));
+                _runScenarioContainer.Register(CurrentRunContainer);
+            }
+
+            return _runScenarioContainer;
+        }
+
 #if UNITY_7000_0_OR_NEWER
         [ClearCacheBetweenCodeLoads]
         static void ClearPendingCleanupOnCodeReload()
@@ -128,8 +193,99 @@ namespace HamerSoft.Pickle.Editor.Execution
             _pendingCleanup = null;
             _pendingOwner = null;
             PendingAfterFeature.Clear();
+            _currentRunContainer = null;
+            _runScenarioContainer = null;
         }
 #endif
+
+        /// <summary>
+        /// Runs every participating test assembly's <see cref="HookRegistry.RunBeforeTestRun"/> exactly once each
+        /// (deduplicated by registry identity - see <see cref="KnownHookRegistries"/>), against a fresh
+        /// <see cref="CurrentRunContainer"/>/<see cref="RunScenarioContainer"/> pair for this run. Called from
+        /// <see cref="HamerSoft.Pickle.Editor.Reporting.PrettyReportCallbacks.Callbacks.RunStarted"/>. A no-op
+        /// (nothing logged, nothing recorded) when no known registry has a <c>[BeforeTestRun]</c> hook.
+        /// </summary>
+        public static void RunBeforeTestRun()
+        {
+            // Fresh pair for this run - a genuine Test Runner invocation always starts clean.
+            _currentRunContainer = new RunContainer();
+            _runScenarioContainer = null;
+
+            foreach (var hooks in KnownHookRegistries())
+            {
+                RunBounded(RunLevelHookAndRecord(hooks, isBefore: true, "[BeforeTestRun]"));
+            }
+        }
+
+        /// <summary>Like <see cref="RunBeforeTestRun"/>, for <c>[AfterTestRun]</c> hooks - called from
+        /// <see cref="HamerSoft.Pickle.Editor.Reporting.PrettyReportCallbacks.Callbacks.RunFinished"/>.</summary>
+        public static void RunAfterTestRun()
+        {
+            foreach (var hooks in KnownHookRegistries())
+            {
+                RunBounded(RunLevelHookAndRecord(hooks, isBefore: false, "[AfterTestRun]"));
+            }
+        }
+
+        private static IEnumerable<HookRegistry> KnownHookRegistries() =>
+            PickleFeatureRun.FeatureSuitesByFullName.Values.Select(r => r.Hooks).Distinct();
+
+        // Mirrors RunAfterFeatureAndRecord's own pattern exactly: the failures-list overload reports EVERY
+        // failing hook (not just the first - RunAndRethrow's public overload only ever rethrows failures[0],
+        // which would silently drop a second or third failing [AfterTestRun] hook even though it still ran,
+        // since stopAtFirstFailure is false for that tier), each logged and recorded by its own HookName. A
+        // cut-short pump (RunBounded's bound reached, finished never set true, no failures recorded) gets its
+        // own entry too - a run-level hook that merely stalls is not silently swallowed just because nothing
+        // threw. RunStarted/RunFinished are synchronous void callbacks with no live coroutine pump, so a
+        // [BeforeTestRun]/[AfterTestRun] hook that returns IEnumerator never gets real frames here, unlike
+        // every other hook tier's normal path.
+        private static IEnumerator RunLevelHookAndRecord(HookRegistry hooks, bool isBefore, string label)
+        {
+            var finished = false;
+            var failures = new List<HookFailure>();
+            var container = RunScenarioContainer();
+            // RunHooks (which the failures-list overload is built on) never throws - it reports every failure
+            // into `failures` itself and continues or stops per stopAtFirstFailure - so, matching
+            // RunAfterFeatureAndRecord's own precedent for this exact shape, the routine is pumped directly,
+            // with no extra CoroutineRunner.Run wrapping needed to catch a thrown exception.
+            var routine = isBefore ? hooks.RunBeforeTestRun(container, failures) : hooks.RunAfterTestRun(container, failures);
+            try
+            {
+                while (routine.MoveNext())
+                    yield return routine.Current;
+                finished = true;
+            }
+            finally
+            {
+                (routine as IDisposable)?.Dispose();
+
+                var stepResults = new List<PickleStepResult>();
+                foreach (var f in failures)
+                {
+                    stepResults.Add(new PickleStepResult($"{label} {f.HookName}", false, f.Exception.Message));
+                    Debug.LogError($"Pickle: {label} {f.HookName} failed: {f.Exception.Message}");
+                    Debug.LogException(f.Exception);
+                }
+
+                if (!finished && failures.Count == 0)
+                {
+                    var message = $"{label} was cut short before it finished. (Outside a running test it cannot " +
+                        $"wait for frames, so it gets at most {CoroutineRunner.MAX_SYNCHRONOUS_ITERATIONS} steps.)";
+                    Debug.LogError($"Pickle: {message}");
+                    stepResults.Add(new PickleStepResult(label, false, message));
+                }
+
+                if (stepResults.Count > 0)
+                {
+                    ReportAccumulator.Record(new PickleScenarioResult
+                    {
+                        FeatureName = label,
+                        ScenarioTestName = label,
+                        Steps = stepResults
+                    });
+                }
+            }
+        }
 
         public static IEnumerator Run(PickleScenarioCase scenarioCase, string featureName, StepRegistry registry,
             ScenarioContainer container, HookRegistry hooks, PickleFeatureRun feature = null)
@@ -158,6 +314,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             Exception failure = null;
             var afterHooksStarted = false;
             var recorded = false;
+            PickleScenarioContext scenarioContext = null;
 
             void Record()
             {
@@ -197,6 +354,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                     if (!afterHooksStarted)
                     {
                         afterHooksStarted = true;
+                        if (scenarioContext != null) scenarioContext.Passed = false;
                         var afterFailures = new List<HookFailure>();
                         var after = CoroutineRunner.Run(hooks.RunAfterScenario(container, scenarioCase.Tags, afterFailures),
                             e => stepResults.Add(new PickleStepResult(AFTER_HOOK_PREFIX, false, e.Message)));
@@ -261,6 +419,9 @@ namespace HamerSoft.Pickle.Editor.Execution
                 // class that mixes scenario- and step-level hooks and injects IStepContext resolves from either.
                 var stepContext = new PickleStepContext();
                 container.Register<IStepContext>(stepContext);
+
+                scenarioContext = new PickleScenarioContext(scenarioCase.TestName, scenarioCase.Tags);
+                container.Register<IScenarioContext>(scenarioContext);
 
                 if (feature != null && feature.MarkScenarioStarted())
                 {
@@ -410,6 +571,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                 // Past this point the abandoned-scenario cleanup must not run the after-hooks a second time (it
                 // stays pending only to record the scenario, should it be abandoned during its after-hooks).
                 afterHooksStarted = true;
+                if (scenarioContext != null) scenarioContext.Passed = failure == null;
 
                 var afterFailures = new List<HookFailure>();
                 var after = hooks.RunAfterScenario(container, scenarioCase.Tags, afterFailures);
@@ -530,6 +692,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             // here exactly as it does on the normal path, not just when the run happens to go unfiltered.
             var container = feature.BuildScenarioContainer();
             container.Register<IStepContext>(new PickleStepContext());
+            container.Register<IScenarioContext>(new PickleScenarioContext("[AfterFeature, forced]", feature.FeatureTags));
             var finished = false;
             try
             {

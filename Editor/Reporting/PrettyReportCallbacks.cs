@@ -33,7 +33,13 @@ namespace HamerSoft.Pickle.Editor.Reporting
 
         internal class Callbacks : ICallbacks
         {
-            public void RunStarted(ITestAdaptor testsToRun) => ComputeScheduledFeatureCounts(testsToRun);
+            public void RunStarted(ITestAdaptor testsToRun)
+            {
+                ComputeScheduledFeatureCounts(testsToRun);
+                // Every Pickle feature discovered for this run already exists by now (test discovery runs
+                // before RunStarted), so every participating assembly's HookRegistry is already buildable here.
+                ScenarioRunner.RunBeforeTestRun();
+            }
 
             public void RunFinished(ITestResultAdaptor result)
             {
@@ -43,6 +49,9 @@ namespace HamerSoft.Pickle.Editor.Reporting
                 // A feature whose BeforeFeature ran but whose remaining scenarios never got the chance to finish
                 // normally (filtered out, or the run was stopped) still needs its AfterFeature.
                 ScenarioRunner.RunPendingAfterFeatures();
+                // Innermost finishes first: any abandoned scenario's own AfterScenario/AfterFeature above still
+                // run before the whole-run AfterTestRun does.
+                ScenarioRunner.RunAfterTestRun();
                 PrettyReportWriter.WriteToFile(ReportAccumulator.Drain(), ReportPath);
             }
 

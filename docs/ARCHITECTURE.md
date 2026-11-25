@@ -205,6 +205,28 @@ This is where Pickle becomes real NUnit tests.
   failed, or skipped because its own `BeforeStep` hook failed — and a hook or step class learns the
   current step and its outcome through a constructor-injectable `IStepContext` (mutated in place by
   `ScenarioRunner`, the same way `EventuallySteps` gets `IStepClock`), never a method parameter.
+  A hook's own `Order` (default `0`, every attribute) sorts same-tier hooks ascending before
+  matching runs, stably — ties keep discovery order (see ADR 0024).
+- **`IScenarioContext`** exposes the running scenario's `Name`/`Tags`/`Passed` the same
+  constructor-injection way `IStepContext` does, mutated in place by `ScenarioRunner` as the
+  scenario progresses — `Passed` is `null` until known, `true`/`false` only inside `[AfterScenario]`
+  (see ADR 0025).
+- **`TagExpression`**/**`PickleTagFilter`** add a small `and`/`or`/`not`/parens grammar on top of
+  ADR 0014's plain OR-over-tags matching. A tag-scoped hook attribute's new `Expression` property is
+  compiled once, at scan time, into `HookEntry.CompiledExpression`; `PickleTagFilter` (a
+  `PICKLE_TAG_FILTER` environment variable or a settable static, CI/CLI-only) is consulted once per
+  scenario in `GherkinSuiteAttribute.BuildFeatureSuite` — a non-matching scenario is never added to
+  the generated fixture at all (see ADR 0026).
+- **`[BeforeTestRun]`/`[AfterTestRun]`** fire once per run for each test assembly's `HookRegistry`
+  that has one (deduplicated by registry identity), from `PrettyReportCallbacks.RunStarted`/
+  `RunFinished` — always bounded/synchronous, since neither callback has a live coroutine pump to
+  give a hook real frames. "Participating" means any assembly with a Pickle feature loaded for the
+  current test mode, from the whole, unfiltered test tree test discovery already built — not only
+  one whose scenarios this run's own filter actually runs (see ADR 0027's "Consequences"). They
+  resolve against a new `RunContainer` DI tier, one level above `FeatureContainer` (which now
+  optionally parents on it, the same fallback shape `ScenarioContainer` already uses for
+  `FeatureContainer`) — a `[BeforeTestRun]` hook's own registration is visible to `[AfterTestRun]`
+  and transitively to every feature/scenario (see ADR 0027).
 - **`CoroutineRunner`** is the single place Pickle invokes user code and drives coroutines — used by
   `ScenarioRunner`, `HookRegistry`, and the built-in `Eventually` step alike, so failures are caught,
   unwrapped (stripping `TargetInvocationException`), and reported identically everywhere.
