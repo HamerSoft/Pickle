@@ -42,3 +42,7 @@ kind of record and don't belong here.
 | [0021](0021-anonymous-and-additional-numeric-parameter-types.md) | Add the anonymous ({}) and long/double/byte built-in parameter types | Accepted |
 | [0022](0022-automatic-data-table-binding.md) | Automatically bind a step's data table to a typed trailing parameter | Accepted |
 | [0023](0023-data-table-diff-and-assertion-helpers.md) | Data table diff and assertion helpers | Accepted |
+| [0024](0024-hook-ordering.md) | Order every hook attribute, ascending within its own tier | Accepted |
+| [0025](0025-scenario-context.md) | Expose IScenarioContext to every hook tier | Accepted |
+| [0026](0026-tag-expressions-for-hooks-and-filtering.md) | and/or/not/parens tag expressions for hooks and CI scenario filtering | Accepted |
+| [0027](0027-run-wide-hooks-and-run-container.md) | BeforeTestRun/AfterTestRun hooks and a run-scoped DI tier | Accepted |
