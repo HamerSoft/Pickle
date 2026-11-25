@@ -78,6 +78,15 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         [BeforeFeature("@needs-data")] public void NeedsDataOnly() => Calls.Add("needs-data");
     }
 
+    [PickleIgnore]
+    class OrderedHooks
+    {
+        public static List<string> Calls = new();
+        [BeforeScenario(Order = 2)] public void Second() => Calls.Add("second");
+        [BeforeScenario(Order = 1)] public void First() => Calls.Add("first");
+        [BeforeScenario] public void Default() => Calls.Add("default"); // Order defaults to 0
+    }
+
     [TestFixture]
     public class HookRegistryTests
     {
@@ -481,6 +490,29 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             var hit = registry.RunBeforeFeature(new ScenarioContainer(), new[] { "slow" });
             while (hit.MoveNext()) { }
             Assert.AreEqual(new[] { "before-feature" }, FakeFeatureHooks.Calls);
+        }
+
+        [Test]
+        public void RunBeforeScenario_RunsHooksInOrderAscending_RegardlessOfDeclarationOrder()
+        {
+            OrderedHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(OrderedHooks));
+            var e = registry.RunBeforeScenario(new ScenarioContainer());
+            while (e.MoveNext()) { }
+            Assert.AreEqual(new[] { "default", "first", "second" }, OrderedHooks.Calls);
+        }
+
+        [Test]
+        public void AddBeforeScenario_ExplicitOrderParameter_IsHonored()
+        {
+            OrderedHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.AddBeforeScenario(typeof(OrderedHooks).GetMethod(nameof(OrderedHooks.Second)), order: 1);
+            registry.AddBeforeScenario(typeof(OrderedHooks).GetMethod(nameof(OrderedHooks.First)), order: 2);
+            var e = registry.RunBeforeScenario(new ScenarioContainer());
+            while (e.MoveNext()) { }
+            Assert.AreEqual(new[] { "second", "first" }, OrderedHooks.Calls); // Second has order:1, runs first
         }
     }
 }

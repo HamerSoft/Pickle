@@ -16,6 +16,9 @@ namespace HamerSoft.Pickle.Editor.Execution
     {
         public IReadOnlyList<string> Tags { get; }
 
+        /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
+        public int Order { get; set; }
+
         /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.</summary>
         public BeforeScenarioAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
     }
@@ -28,6 +31,9 @@ namespace HamerSoft.Pickle.Editor.Execution
     public class AfterScenarioAttribute : Attribute
     {
         public IReadOnlyList<string> Tags { get; }
+
+        /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
+        public int Order { get; set; }
 
         /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.</summary>
         public AfterScenarioAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
@@ -42,6 +48,9 @@ namespace HamerSoft.Pickle.Editor.Execution
     public class BeforeStepAttribute : Attribute
     {
         public IReadOnlyList<string> Tags { get; }
+
+        /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
+        public int Order { get; set; }
 
         /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.</summary>
         public BeforeStepAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
@@ -58,6 +67,9 @@ namespace HamerSoft.Pickle.Editor.Execution
     {
         public IReadOnlyList<string> Tags { get; }
 
+        /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
+        public int Order { get; set; }
+
         /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.</summary>
         public AfterStepAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
     }
@@ -71,6 +83,9 @@ namespace HamerSoft.Pickle.Editor.Execution
     {
         public IReadOnlyList<string> Tags { get; }
 
+        /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
+        public int Order { get; set; }
+
         /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the feature carries at least one of them.</summary>
         public BeforeFeatureAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
     }
@@ -83,6 +98,9 @@ namespace HamerSoft.Pickle.Editor.Execution
     public class AfterFeatureAttribute : Attribute
     {
         public IReadOnlyList<string> Tags { get; }
+
+        /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
+        public int Order { get; set; }
 
         /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the feature carries at least one of them.</summary>
         public AfterFeatureAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
@@ -114,14 +132,16 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// <summary>A hook method paired with the tags that scope it (empty: always runs).</summary>
         private readonly struct HookEntry
         {
-            public HookEntry(MethodInfo method, IReadOnlyList<string> tags)
+            public HookEntry(MethodInfo method, IReadOnlyList<string> tags, int order = 0)
             {
                 Method = method;
                 Tags = tags;
+                Order = order;
             }
 
             public MethodInfo Method { get; }
             public IReadOnlyList<string> Tags { get; }
+            public int Order { get; }
         }
 
         private readonly List<HookEntry> _beforeHooks = new List<HookEntry>();
@@ -163,37 +183,37 @@ namespace HamerSoft.Pickle.Editor.Execution
             var before = method.GetCustomAttribute<BeforeScenarioAttribute>(inherit: false);
             if (before != null)
             {
-                _beforeHooks.Add(new HookEntry(method, before.Tags));
+                _beforeHooks.Add(new HookEntry(method, before.Tags, before.Order));
             }
 
             var after = method.GetCustomAttribute<AfterScenarioAttribute>(inherit: false);
             if (after != null)
             {
-                _afterHooks.Add(new HookEntry(method, after.Tags));
+                _afterHooks.Add(new HookEntry(method, after.Tags, after.Order));
             }
 
             var beforeStep = method.GetCustomAttribute<BeforeStepAttribute>(inherit: false);
             if (beforeStep != null)
             {
-                _beforeSteps.Add(new HookEntry(method, beforeStep.Tags));
+                _beforeSteps.Add(new HookEntry(method, beforeStep.Tags, beforeStep.Order));
             }
 
             var afterStep = method.GetCustomAttribute<AfterStepAttribute>(inherit: false);
             if (afterStep != null)
             {
-                _afterSteps.Add(new HookEntry(method, afterStep.Tags));
+                _afterSteps.Add(new HookEntry(method, afterStep.Tags, afterStep.Order));
             }
 
             var beforeFeature = method.GetCustomAttribute<BeforeFeatureAttribute>(inherit: false);
             if (beforeFeature != null)
             {
-                _beforeFeatures.Add(new HookEntry(method, beforeFeature.Tags));
+                _beforeFeatures.Add(new HookEntry(method, beforeFeature.Tags, beforeFeature.Order));
             }
 
             var afterFeature = method.GetCustomAttribute<AfterFeatureAttribute>(inherit: false);
             if (afterFeature != null)
             {
-                _afterFeatures.Add(new HookEntry(method, afterFeature.Tags));
+                _afterFeatures.Add(new HookEntry(method, afterFeature.Tags, afterFeature.Order));
             }
         }
 
@@ -201,43 +221,43 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// Registers <paramref name="method"/> as a before-scenario hook, without needing the attribute. With no
         /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
         /// </summary>
-        public void AddBeforeScenario(MethodInfo method, IReadOnlyList<string> tags = null) =>
-            _beforeHooks.Add(new HookEntry(method, NormalizeTags(tags)));
+        public void AddBeforeScenario(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0) =>
+            _beforeHooks.Add(new HookEntry(method, NormalizeTags(tags), order));
 
         /// <summary>
         /// Registers <paramref name="method"/> as an after-scenario hook, without needing the attribute. With no
         /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
         /// </summary>
-        public void AddAfterScenario(MethodInfo method, IReadOnlyList<string> tags = null) =>
-            _afterHooks.Add(new HookEntry(method, NormalizeTags(tags)));
+        public void AddAfterScenario(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0) =>
+            _afterHooks.Add(new HookEntry(method, NormalizeTags(tags), order));
 
         /// <summary>
         /// Registers <paramref name="method"/> as a before-step hook, without needing the attribute. With no
         /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
         /// </summary>
-        public void AddBeforeStep(MethodInfo method, IReadOnlyList<string> tags = null) =>
-            _beforeSteps.Add(new HookEntry(method, NormalizeTags(tags)));
+        public void AddBeforeStep(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0) =>
+            _beforeSteps.Add(new HookEntry(method, NormalizeTags(tags), order));
 
         /// <summary>
         /// Registers <paramref name="method"/> as an after-step hook, without needing the attribute. With no
         /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
         /// </summary>
-        public void AddAfterStep(MethodInfo method, IReadOnlyList<string> tags = null) =>
-            _afterSteps.Add(new HookEntry(method, NormalizeTags(tags)));
+        public void AddAfterStep(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0) =>
+            _afterSteps.Add(new HookEntry(method, NormalizeTags(tags), order));
 
         /// <summary>
         /// Registers <paramref name="method"/> as a before-feature hook, without needing the attribute. With no
         /// <paramref name="tags"/>, always runs; with tags, runs only when the feature carries at least one of them.
         /// </summary>
-        public void AddBeforeFeature(MethodInfo method, IReadOnlyList<string> tags = null) =>
-            _beforeFeatures.Add(new HookEntry(method, NormalizeTags(tags)));
+        public void AddBeforeFeature(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0) =>
+            _beforeFeatures.Add(new HookEntry(method, NormalizeTags(tags), order));
 
         /// <summary>
         /// Registers <paramref name="method"/> as an after-feature hook, without needing the attribute. With no
         /// <paramref name="tags"/>, always runs; with tags, runs only when the feature carries at least one of them.
         /// </summary>
-        public void AddAfterFeature(MethodInfo method, IReadOnlyList<string> tags = null) =>
-            _afterFeatures.Add(new HookEntry(method, NormalizeTags(tags)));
+        public void AddAfterFeature(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0) =>
+            _afterFeatures.Add(new HookEntry(method, NormalizeTags(tags), order));
 
         /// <summary>
         /// Runs every before-scenario hook, in discovery order, pumping any coroutine hooks to completion. Stops at
@@ -355,8 +375,9 @@ namespace HamerSoft.Pickle.Editor.Execution
         private static IEnumerator RunHooks(List<HookEntry> hooks, ScenarioContainer container, bool stopAtFirstFailure,
             IReadOnlyList<string> scenarioTags, List<HookFailure> failures)
         {
-            // Snapshot so a hook registering another hook can't invalidate the iteration.
-            foreach (var entry in hooks.ToArray())
+            // Snapshot so a hook registering another hook can't invalidate the iteration. OrderBy is a stable
+            // sort, so hooks with equal Order (including every hook's default of 0) keep discovery order.
+            foreach (var entry in hooks.ToArray().OrderBy(e => e.Order))
             {
                 if (!Matches(entry.Tags, scenarioTags))
                 {
