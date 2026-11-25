@@ -307,7 +307,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             return testAssembly == builtIns ? new[] { testAssembly } : new[] { testAssembly, builtIns };
         }
 
-        static StepAndHookRegistries For(Assembly testAssembly)
+        internal static StepAndHookRegistries For(Assembly testAssembly)
         {
             lock (CacheLock)
             {
@@ -351,7 +351,7 @@ namespace HamerSoft.Pickle.Editor.Execution
 
         static bool IsNotIgnored(Type type) => !type.IsDefined(typeof(PickleIgnoreAttribute), inherit: false);
 
-        sealed class StepAndHookRegistries
+        internal sealed class StepAndHookRegistries
         {
             public readonly StepRegistry Steps;
             public readonly HookRegistry Hooks;
