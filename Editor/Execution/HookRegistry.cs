@@ -19,6 +19,10 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
         public int Order { get; set; }
 
+        /// <summary>A boolean tag expression (and/or/not/parens) - mutually exclusive with the constructor's plain
+        /// OR-list of tags; setting both on the same hook is logged and the hook is never registered.</summary>
+        public string Expression { get; set; }
+
         /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.</summary>
         public BeforeScenarioAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
     }
@@ -34,6 +38,10 @@ namespace HamerSoft.Pickle.Editor.Execution
 
         /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
         public int Order { get; set; }
+
+        /// <summary>A boolean tag expression (and/or/not/parens) - mutually exclusive with the constructor's plain
+        /// OR-list of tags; setting both on the same hook is logged and the hook is never registered.</summary>
+        public string Expression { get; set; }
 
         /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.</summary>
         public AfterScenarioAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
@@ -51,6 +59,10 @@ namespace HamerSoft.Pickle.Editor.Execution
 
         /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
         public int Order { get; set; }
+
+        /// <summary>A boolean tag expression (and/or/not/parens) - mutually exclusive with the constructor's plain
+        /// OR-list of tags; setting both on the same hook is logged and the hook is never registered.</summary>
+        public string Expression { get; set; }
 
         /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.</summary>
         public BeforeStepAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
@@ -70,6 +82,10 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
         public int Order { get; set; }
 
+        /// <summary>A boolean tag expression (and/or/not/parens) - mutually exclusive with the constructor's plain
+        /// OR-list of tags; setting both on the same hook is logged and the hook is never registered.</summary>
+        public string Expression { get; set; }
+
         /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.</summary>
         public AfterStepAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
     }
@@ -86,6 +102,10 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
         public int Order { get; set; }
 
+        /// <summary>A boolean tag expression (and/or/not/parens) - mutually exclusive with the constructor's plain
+        /// OR-list of tags; setting both on the same hook is logged and the hook is never registered.</summary>
+        public string Expression { get; set; }
+
         /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the feature carries at least one of them.</summary>
         public BeforeFeatureAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
     }
@@ -101,6 +121,10 @@ namespace HamerSoft.Pickle.Editor.Execution
 
         /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
         public int Order { get; set; }
+
+        /// <summary>A boolean tag expression (and/or/not/parens) - mutually exclusive with the constructor's plain
+        /// OR-list of tags; setting both on the same hook is logged and the hook is never registered.</summary>
+        public string Expression { get; set; }
 
         /// <summary>With no <paramref name="tags"/>, always runs; with tags, runs only when the feature carries at least one of them.</summary>
         public AfterFeatureAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
@@ -132,16 +156,18 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// <summary>A hook method paired with the tags that scope it (empty: always runs).</summary>
         private readonly struct HookEntry
         {
-            public HookEntry(MethodInfo method, IReadOnlyList<string> tags, int order = 0)
+            public HookEntry(MethodInfo method, IReadOnlyList<string> tags, int order = 0, string expression = null)
             {
                 Method = method;
                 Tags = tags;
                 Order = order;
+                CompiledExpression = expression == null ? null : TagExpression.Parse(expression);
             }
 
             public MethodInfo Method { get; }
             public IReadOnlyList<string> Tags { get; }
             public int Order { get; }
+            public Func<IReadOnlyList<string>, bool> CompiledExpression { get; }
         }
 
         private readonly List<HookEntry> _beforeHooks = new List<HookEntry>();
@@ -183,37 +209,65 @@ namespace HamerSoft.Pickle.Editor.Execution
             var before = method.GetCustomAttribute<BeforeScenarioAttribute>(inherit: false);
             if (before != null)
             {
-                _beforeHooks.Add(new HookEntry(method, before.Tags, before.Order));
+                TryRegister(_beforeHooks, "BeforeScenario", method, before.Tags, before.Order, before.Expression);
             }
 
             var after = method.GetCustomAttribute<AfterScenarioAttribute>(inherit: false);
             if (after != null)
             {
-                _afterHooks.Add(new HookEntry(method, after.Tags, after.Order));
+                TryRegister(_afterHooks, "AfterScenario", method, after.Tags, after.Order, after.Expression);
             }
 
             var beforeStep = method.GetCustomAttribute<BeforeStepAttribute>(inherit: false);
             if (beforeStep != null)
             {
-                _beforeSteps.Add(new HookEntry(method, beforeStep.Tags, beforeStep.Order));
+                TryRegister(_beforeSteps, "BeforeStep", method, beforeStep.Tags, beforeStep.Order, beforeStep.Expression);
             }
 
             var afterStep = method.GetCustomAttribute<AfterStepAttribute>(inherit: false);
             if (afterStep != null)
             {
-                _afterSteps.Add(new HookEntry(method, afterStep.Tags, afterStep.Order));
+                TryRegister(_afterSteps, "AfterStep", method, afterStep.Tags, afterStep.Order, afterStep.Expression);
             }
 
             var beforeFeature = method.GetCustomAttribute<BeforeFeatureAttribute>(inherit: false);
             if (beforeFeature != null)
             {
-                _beforeFeatures.Add(new HookEntry(method, beforeFeature.Tags, beforeFeature.Order));
+                TryRegister(_beforeFeatures, "BeforeFeature", method, beforeFeature.Tags, beforeFeature.Order, beforeFeature.Expression);
             }
 
             var afterFeature = method.GetCustomAttribute<AfterFeatureAttribute>(inherit: false);
             if (afterFeature != null)
             {
-                _afterFeatures.Add(new HookEntry(method, afterFeature.Tags, afterFeature.Order));
+                TryRegister(_afterFeatures, "AfterFeature", method, afterFeature.Tags, afterFeature.Order, afterFeature.Expression);
+            }
+        }
+
+        /// <summary>
+        /// Adds <paramref name="method"/> to <paramref name="list"/> as a <paramref name="hookKindName"/> hook,
+        /// unless <paramref name="tags"/> and <paramref name="expression"/> are both set (a conflict - logged,
+        /// never registered) or <paramref name="expression"/> is malformed (<see cref="PickleTagExpressionException"/>
+        /// - also logged, never registered). Either way, one bad hook definition can't abort the whole assembly
+        /// scan, matching ADR 0015's "recorded, not thrown" precedent for a malformed [ParameterType].
+        /// </summary>
+        private static void TryRegister(List<HookEntry> list, string hookKindName, MethodInfo method,
+            IReadOnlyList<string> tags, int order, string expression)
+        {
+            if (tags.Count > 0 && expression != null)
+            {
+                UnityEngine.Debug.LogError(
+                    $"Pickle: [{hookKindName}] on {method.DeclaringType?.FullName}.{method.Name} has both Tags and an Expression - not registered.");
+                return;
+            }
+
+            try
+            {
+                list.Add(new HookEntry(method, tags, order, expression));
+            }
+            catch (PickleTagExpressionException e)
+            {
+                UnityEngine.Debug.LogError(
+                    $"Pickle: invalid [{hookKindName}] Expression on {method.DeclaringType?.FullName}.{method.Name} - {e.Message}");
             }
         }
 
@@ -221,43 +275,43 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// Registers <paramref name="method"/> as a before-scenario hook, without needing the attribute. With no
         /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
         /// </summary>
-        public void AddBeforeScenario(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0) =>
-            _beforeHooks.Add(new HookEntry(method, NormalizeTags(tags), order));
+        public void AddBeforeScenario(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0, string expression = null) =>
+            _beforeHooks.Add(new HookEntry(method, NormalizeTags(tags), order, expression));
 
         /// <summary>
         /// Registers <paramref name="method"/> as an after-scenario hook, without needing the attribute. With no
         /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
         /// </summary>
-        public void AddAfterScenario(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0) =>
-            _afterHooks.Add(new HookEntry(method, NormalizeTags(tags), order));
+        public void AddAfterScenario(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0, string expression = null) =>
+            _afterHooks.Add(new HookEntry(method, NormalizeTags(tags), order, expression));
 
         /// <summary>
         /// Registers <paramref name="method"/> as a before-step hook, without needing the attribute. With no
         /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
         /// </summary>
-        public void AddBeforeStep(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0) =>
-            _beforeSteps.Add(new HookEntry(method, NormalizeTags(tags), order));
+        public void AddBeforeStep(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0, string expression = null) =>
+            _beforeSteps.Add(new HookEntry(method, NormalizeTags(tags), order, expression));
 
         /// <summary>
         /// Registers <paramref name="method"/> as an after-step hook, without needing the attribute. With no
         /// <paramref name="tags"/>, always runs; with tags, runs only when the scenario carries at least one of them.
         /// </summary>
-        public void AddAfterStep(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0) =>
-            _afterSteps.Add(new HookEntry(method, NormalizeTags(tags), order));
+        public void AddAfterStep(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0, string expression = null) =>
+            _afterSteps.Add(new HookEntry(method, NormalizeTags(tags), order, expression));
 
         /// <summary>
         /// Registers <paramref name="method"/> as a before-feature hook, without needing the attribute. With no
         /// <paramref name="tags"/>, always runs; with tags, runs only when the feature carries at least one of them.
         /// </summary>
-        public void AddBeforeFeature(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0) =>
-            _beforeFeatures.Add(new HookEntry(method, NormalizeTags(tags), order));
+        public void AddBeforeFeature(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0, string expression = null) =>
+            _beforeFeatures.Add(new HookEntry(method, NormalizeTags(tags), order, expression));
 
         /// <summary>
         /// Registers <paramref name="method"/> as an after-feature hook, without needing the attribute. With no
         /// <paramref name="tags"/>, always runs; with tags, runs only when the feature carries at least one of them.
         /// </summary>
-        public void AddAfterFeature(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0) =>
-            _afterFeatures.Add(new HookEntry(method, NormalizeTags(tags), order));
+        public void AddAfterFeature(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0, string expression = null) =>
+            _afterFeatures.Add(new HookEntry(method, NormalizeTags(tags), order, expression));
 
         /// <summary>
         /// Runs every before-scenario hook, in discovery order, pumping any coroutine hooks to completion. Stops at
@@ -379,7 +433,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             // sort, so hooks with equal Order (including every hook's default of 0) keep discovery order.
             foreach (var entry in hooks.ToArray().OrderBy(e => e.Order))
             {
-                if (!Matches(entry.Tags, scenarioTags))
+                if (!Matches(entry, scenarioTags))
                 {
                     continue;
                 }
@@ -424,9 +478,12 @@ namespace HamerSoft.Pickle.Editor.Execution
             }
         }
 
-        /// <summary>A hook with no tags always runs; a tagged hook runs when at least one of its tags is also one of <paramref name="scenarioTags"/>.</summary>
-        private static bool Matches(IReadOnlyList<string> hookTags, IReadOnlyList<string> scenarioTags) =>
-            hookTags.Count == 0 || hookTags.Any(t => scenarioTags.Contains(t));
+        /// <summary>A hook with a compiled expression matches by evaluating it; otherwise a hook with no tags
+        /// always runs, and a tagged hook runs when at least one of its tags is also one of <paramref name="scenarioTags"/>.</summary>
+        private static bool Matches(HookEntry entry, IReadOnlyList<string> scenarioTags) =>
+            entry.CompiledExpression != null
+                ? entry.CompiledExpression(scenarioTags)
+                : entry.Tags.Count == 0 || entry.Tags.Any(t => scenarioTags.Contains(t));
 
         /// <summary>
         /// Normalizes a raw hook tag list: a <c>null</c> <paramref name="tags"/> becomes an empty result (matching

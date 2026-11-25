@@ -4,6 +4,8 @@ using System.Reflection;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Execution;
 using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace HamerSoft.Pickle.Tests.Editor.Execution
 {
@@ -87,6 +89,20 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         [BeforeScenario] public void Default() => Calls.Add("default"); // Order defaults to 0
     }
 
+    [PickleIgnore]
+    class ExpressionScopedHooks
+    {
+        public static List<string> Calls = new();
+        [BeforeScenario(Expression = "@ui and not @slow")] public void UiButNotSlow() => Calls.Add("ui-not-slow");
+    }
+
+    [PickleIgnore]
+    class ConflictingTagsAndExpressionHook
+    {
+        public static List<string> Calls = new();
+        [BeforeScenario("ui", Expression = "@ui")] public void Conflicting() => Calls.Add("conflicting");
+    }
+
     [TestFixture]
     public class HookRegistryTests
     {
@@ -95,6 +111,10 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         {
             FakeHooks.Calls.Clear();
             var registry = new HookRegistry();
+            // A full assembly scan also reaches ConflictingTagsAndExpressionHook (a deliberately conflicting
+            // fixture used by a dedicated test below) and logs its conflict - expected here too, or Unity's
+            // strict unhandled-log-message check fails this unrelated test.
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("ConflictingTagsAndExpressionHook\\.Conflicting"));
             registry.ScanAssembly(typeof(FakeHooks).Assembly);
 
             var e = registry.RunBeforeScenario(new ScenarioContainer());
@@ -109,6 +129,8 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         {
             FakeHooks.Calls.Clear();
             var registry = new HookRegistry();
+            // Same as above - the filter here excludes FakeHooks specifically, not ConflictingTagsAndExpressionHook.
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("ConflictingTagsAndExpressionHook\\.Conflicting"));
             registry.ScanAssembly(typeof(FakeHooks).Assembly, t => t != typeof(FakeHooks));
 
             var e = registry.RunBeforeScenario(new ScenarioContainer());
@@ -513,6 +535,48 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             var e = registry.RunBeforeScenario(new ScenarioContainer());
             while (e.MoveNext()) { }
             Assert.AreEqual(new[] { "second", "first" }, OrderedHooks.Calls); // Second has order:1, runs first
+        }
+
+        [Test]
+        public void RunBeforeScenario_ExpressionScopedHook_RunsOnlyWhenTheExpressionIsSatisfied()
+        {
+            ExpressionScopedHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(ExpressionScopedHooks));
+
+            var matching = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "ui" });
+            while (matching.MoveNext()) { }
+            Assert.AreEqual(new[] { "ui-not-slow" }, ExpressionScopedHooks.Calls);
+
+            ExpressionScopedHooks.Calls.Clear();
+            var nonMatching = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "ui", "slow" });
+            while (nonMatching.MoveNext()) { }
+            CollectionAssert.IsEmpty(ExpressionScopedHooks.Calls);
+        }
+
+        [Test]
+        public void ScanType_AHookWithBothTagsAndExpression_LogsAndIsNeverRegistered()
+        {
+            ConflictingTagsAndExpressionHook.Calls.Clear();
+            var registry = new HookRegistry();
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("ConflictingTagsAndExpressionHook\\.Conflicting"));
+            registry.ScanType(typeof(ConflictingTagsAndExpressionHook));
+
+            var e = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "ui" });
+            while (e.MoveNext()) { }
+            CollectionAssert.IsEmpty(ConflictingTagsAndExpressionHook.Calls, "a Tags+Expression conflict must never register the hook");
+        }
+
+        [Test]
+        public void AddBeforeScenario_ExplicitExpressionParameter_IsHonored()
+        {
+            ExpressionScopedHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.AddBeforeScenario(typeof(ExpressionScopedHooks).GetMethod(nameof(ExpressionScopedHooks.UiButNotSlow)),
+                expression: "@ui and not @slow");
+            var e = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "ui" });
+            while (e.MoveNext()) { }
+            Assert.AreEqual(new[] { "ui-not-slow" }, ExpressionScopedHooks.Calls);
         }
     }
 }
