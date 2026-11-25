@@ -279,6 +279,11 @@ namespace HamerSoft.Pickle.Editor.Execution
             var container = new ScenarioContainer(FeatureContainer);
             container.Register(Registry);
             container.Register<IStepClock>(new UnityStepClock());
+            // Explicit, not left to the Resolve fallback chain: a class injecting RunContainer directly (not
+            // something registered *into* it) would otherwise never find it registered at any tier and get a
+            // fresh, auto-constructed instance instead - the same gap fixed for the run-level ScenarioContainer
+            // in ScenarioRunner.RunScenarioContainer.
+            container.Register(ScenarioRunner.CurrentRunContainer);
             return container;
         }
 

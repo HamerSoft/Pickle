@@ -172,7 +172,14 @@ namespace HamerSoft.Pickle.Editor.Execution
         {
             if (_runScenarioContainer == null)
             {
-                _runScenarioContainer = new ScenarioContainer();
+                // Parented on a FeatureContainer wrapping CurrentRunContainer - not just given the RunContainer
+                // instance directly - so Resolve's existing parent-fallback chain (ScenarioContainer ->
+                // FeatureContainer -> RunContainer) reaches whatever a [BeforeTestRun] hook registered *into*
+                // RunContainer, not only RunContainer itself. Without this, a sibling [AfterTestRun] class
+                // constructor-injecting a type registered into RunContainer got a fresh, auto-constructed
+                // instance instead of the real one - code review finding, fixed with a test (see
+                // AfterTestRun_CanConstructorInject_WhatBeforeTestRunRegisteredIntoRunContainer).
+                _runScenarioContainer = new ScenarioContainer(new FeatureContainer(CurrentRunContainer));
                 _runScenarioContainer.Register(CurrentRunContainer);
             }
 
@@ -206,7 +213,7 @@ namespace HamerSoft.Pickle.Editor.Execution
 
             foreach (var hooks in KnownHookRegistries())
             {
-                RunBounded(RunLevelHookAndRecord(hooks.RunBeforeTestRun(RunScenarioContainer()), "[BeforeTestRun]"));
+                RunBounded(RunLevelHookAndRecord(hooks, isBefore: true, "[BeforeTestRun]"));
             }
         }
 
@@ -216,56 +223,69 @@ namespace HamerSoft.Pickle.Editor.Execution
         {
             foreach (var hooks in KnownHookRegistries())
             {
-                RunBounded(RunLevelHookAndRecord(hooks.RunAfterTestRun(RunScenarioContainer()), "[AfterTestRun]"));
+                RunBounded(RunLevelHookAndRecord(hooks, isBefore: false, "[AfterTestRun]"));
             }
         }
 
         private static IEnumerable<HookRegistry> KnownHookRegistries() =>
             PickleFeatureRun.FeatureSuitesByFullName.Values.Select(r => r.Hooks).Distinct();
 
-        // Mirrors RunAfterFeatureAndRecord's own finished-flag pattern exactly: a thrown failure OR a cut-short
-        // pump (RunBounded's bound reached, finished never set true) both get logged and recorded - a run-level
-        // hook that merely stalls is not silently swallowed just because nothing threw. RunStarted/RunFinished are
-        // synchronous void callbacks with no live coroutine pump, so a [BeforeTestRun]/[AfterTestRun] hook that
-        // returns IEnumerator never gets real frames here, unlike every other hook tier's normal path.
-        private static IEnumerator RunLevelHookAndRecord(IEnumerator routine, string label)
+        // Mirrors RunAfterFeatureAndRecord's own pattern exactly: the failures-list overload reports EVERY
+        // failing hook (not just the first - RunAndRethrow's public overload only ever rethrows failures[0],
+        // which would silently drop a second or third failing [AfterTestRun] hook even though it still ran,
+        // since stopAtFirstFailure is false for that tier), each logged and recorded by its own HookName. A
+        // cut-short pump (RunBounded's bound reached, finished never set true, no failures recorded) gets its
+        // own entry too - a run-level hook that merely stalls is not silently swallowed just because nothing
+        // threw. RunStarted/RunFinished are synchronous void callbacks with no live coroutine pump, so a
+        // [BeforeTestRun]/[AfterTestRun] hook that returns IEnumerator never gets real frames here, unlike
+        // every other hook tier's normal path.
+        private static IEnumerator RunLevelHookAndRecord(HookRegistry hooks, bool isBefore, string label)
         {
             var finished = false;
-            Exception failure = null;
-            var pump = CoroutineRunner.Run(routine, e => failure = e);
+            var failures = new List<HookFailure>();
+            var container = RunScenarioContainer();
+            // RunHooks (which the failures-list overload is built on) never throws - it reports every failure
+            // into `failures` itself and continues or stops per stopAtFirstFailure - so, matching
+            // RunAfterFeatureAndRecord's own precedent for this exact shape, the routine is pumped directly,
+            // with no extra CoroutineRunner.Run wrapping needed to catch a thrown exception.
+            var routine = isBefore ? hooks.RunBeforeTestRun(container, failures) : hooks.RunAfterTestRun(container, failures);
             try
             {
-                while (pump.MoveNext())
-                    yield return pump.Current;
+                while (routine.MoveNext())
+                    yield return routine.Current;
                 finished = true;
             }
             finally
             {
-                (pump as IDisposable)?.Dispose();
+                (routine as IDisposable)?.Dispose();
 
-                if (failure != null)
+                var stepResults = new List<PickleStepResult>();
+                foreach (var f in failures)
                 {
-                    Debug.LogError($"Pickle: {label} failed: {failure.Message}");
-                    Debug.LogException(failure);
-                    RecordRunLevelFailure(label, failure.Message);
+                    stepResults.Add(new PickleStepResult($"{label} {f.HookName}", false, f.Exception.Message));
+                    Debug.LogError($"Pickle: {label} {f.HookName} failed: {f.Exception.Message}");
+                    Debug.LogException(f.Exception);
                 }
-                else if (!finished)
+
+                if (!finished && failures.Count == 0)
                 {
                     var message = $"{label} was cut short before it finished. (Outside a running test it cannot " +
                         $"wait for frames, so it gets at most {CoroutineRunner.MAX_SYNCHRONOUS_ITERATIONS} steps.)";
                     Debug.LogError($"Pickle: {message}");
-                    RecordRunLevelFailure(label, message);
+                    stepResults.Add(new PickleStepResult(label, false, message));
+                }
+
+                if (stepResults.Count > 0)
+                {
+                    ReportAccumulator.Record(new PickleScenarioResult
+                    {
+                        FeatureName = label,
+                        ScenarioTestName = label,
+                        Steps = stepResults
+                    });
                 }
             }
         }
-
-        private static void RecordRunLevelFailure(string label, string message) =>
-            ReportAccumulator.Record(new PickleScenarioResult
-            {
-                FeatureName = label,
-                ScenarioTestName = label,
-                Steps = new List<PickleStepResult> { new PickleStepResult(label, false, message) }
-            });
 
         public static IEnumerator Run(PickleScenarioCase scenarioCase, string featureName, StepRegistry registry,
             ScenarioContainer container, HookRegistry hooks, PickleFeatureRun feature = null)

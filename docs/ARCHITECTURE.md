@@ -217,14 +217,16 @@ This is where Pickle becomes real NUnit tests.
   `PICKLE_TAG_FILTER` environment variable or a settable static, CI/CLI-only) is consulted once per
   scenario in `GherkinSuiteAttribute.BuildFeatureSuite` — a non-matching scenario is never added to
   the generated fixture at all (see ADR 0026).
-- **`[BeforeTestRun]`/`[AfterTestRun]`** fire once per run for each participating test assembly's
-  `HookRegistry` (deduplicated by registry identity), from `PrettyReportCallbacks.RunStarted`/
+- **`[BeforeTestRun]`/`[AfterTestRun]`** fire once per run for each test assembly's `HookRegistry`
+  that has one (deduplicated by registry identity), from `PrettyReportCallbacks.RunStarted`/
   `RunFinished` — always bounded/synchronous, since neither callback has a live coroutine pump to
-  give a hook real frames. They resolve against a new `RunContainer` DI tier, one level above
-  `FeatureContainer` (which now optionally parents on it, the same fallback shape
-  `ScenarioContainer` already uses for `FeatureContainer`) — a `[BeforeTestRun]` hook's own
-  registration is visible to `[AfterTestRun]` and transitively to every feature/scenario (see
-  ADR 0027).
+  give a hook real frames. "Participating" means any assembly with a Pickle feature loaded for the
+  current test mode, from the whole, unfiltered test tree test discovery already built — not only
+  one whose scenarios this run's own filter actually runs (see ADR 0027's "Consequences"). They
+  resolve against a new `RunContainer` DI tier, one level above `FeatureContainer` (which now
+  optionally parents on it, the same fallback shape `ScenarioContainer` already uses for
+  `FeatureContainer`) — a `[BeforeTestRun]` hook's own registration is visible to `[AfterTestRun]`
+  and transitively to every feature/scenario (see ADR 0027).
 - **`CoroutineRunner`** is the single place Pickle invokes user code and drives coroutines — used by
   `ScenarioRunner`, `HookRegistry`, and the built-in `Eventually` step alike, so failures are caught,
   unwrapped (stripping `TargetInvocationException`), and reported identically everywhere.

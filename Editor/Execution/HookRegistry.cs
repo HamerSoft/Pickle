@@ -131,10 +131,14 @@ namespace HamerSoft.Pickle.Editor.Execution
     }
 
     /// <summary>Marks a method to run once before the whole Test Runner invocation - more precisely, once for
-    /// every participating test assembly's own <see cref="HookRegistry"/> (see <see cref="ScenarioRunner.RunBeforeTestRun"/>).
-    /// May return <c>void</c> or <see cref="IEnumerator"/>, but outside a running test there is no live coroutine
-    /// pump, so an <see cref="IEnumerator"/> hook here never gets real frames - it is always run bounded/synchronous.
-    /// A run has no tags, so this attribute has neither <c>Tags</c> nor <c>Expression</c>.</summary>
+    /// every test assembly whose own <see cref="HookRegistry"/> has a hook like this (see
+    /// <see cref="ScenarioRunner.RunBeforeTestRun"/>), for any Pickle feature file loaded in the current test
+    /// mode (EditMode or PlayMode) - not only an assembly whose scenarios this particular run's own filter or
+    /// category selection actually runs, and not only an assembly <see cref="PickleTagFilter"/> leaves anything
+    /// in (see ADR 0027's "Consequences"). May return <c>void</c> or <see cref="IEnumerator"/>, but outside a
+    /// running test there is no live coroutine pump, so an <see cref="IEnumerator"/> hook here never gets real
+    /// frames - it is always run bounded/synchronous. A run has no tags, so this attribute has neither
+    /// <c>Tags</c> nor <c>Expression</c>.</summary>
     [AttributeUsage(AttributeTargets.Method)]
     public class BeforeTestRunAttribute : Attribute
     {
@@ -463,6 +467,18 @@ namespace HamerSoft.Pickle.Editor.Execution
         public IEnumerator RunAfterTestRun(ScenarioContainer container)
         {
             return RunAndRethrow(_afterTestRun, container, stopAtFirstFailure: false, Array.Empty<string>());
+        }
+
+        /// <summary>Like <see cref="RunBeforeTestRun(ScenarioContainer)"/>, but reports a failure into <paramref name="failures"/> instead of throwing.</summary>
+        internal IEnumerator RunBeforeTestRun(ScenarioContainer container, List<HookFailure> failures)
+        {
+            return RunHooks(_beforeTestRun, container, stopAtFirstFailure: true, Array.Empty<string>(), failures);
+        }
+
+        /// <summary>Like <see cref="RunAfterTestRun(ScenarioContainer)"/>, but reports every failure into <paramref name="failures"/> instead of throwing just the first.</summary>
+        internal IEnumerator RunAfterTestRun(ScenarioContainer container, List<HookFailure> failures)
+        {
+            return RunHooks(_afterTestRun, container, stopAtFirstFailure: false, Array.Empty<string>(), failures);
         }
 
         private static IEnumerator RunAndRethrow(List<HookEntry> hooks, ScenarioContainer container, bool stopAtFirstFailure,

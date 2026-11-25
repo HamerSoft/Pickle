@@ -68,6 +68,20 @@ need a first-class run-scoped tier") in the affirmative, rather than leaving it 
   `[BeforeFeature]`/`[AfterScenario]`'s normal (non-backstop) path.
 - `RunStarted`/`RunFinished` fire for every Unity test run, including one with no Pickle feature at
   all - `RunBeforeTestRun`/`RunAfterTestRun` are then no-ops (nothing logged, nothing recorded).
+- **`KnownHookRegistries()` reads `PickleFeatureRun.FeatureSuitesByFullName`, which test discovery
+  populates for the whole, *unfiltered* loaded test tree** (the same fact `ComputeScheduledFeatureCounts`'s
+  own doc already records about `RunStarted`'s `testsToRun`) - not only the scenarios this
+  particular run's own `--filter`/category selection actually runs. A `[BeforeTestRun]`/
+  `[AfterTestRun]` hook therefore fires whenever its assembly has **any** Pickle feature loaded for
+  the current test mode (EditMode or PlayMode), even a run that filters down to one unrelated plain
+  NUnit test, or one that `PickleTagFilter` has excluded every matching scenario from. Code-review
+  finding, accepted as a known scope rather than redesigned into a lazy, per-actually-started-registry
+  trigger (ADR 0017's `[BeforeFeature]`/`[AfterFeature]` needed exactly that kind of lazy,
+  filter-correct triggering, at real design cost) - a project with an expensive `[BeforeTestRun]`
+  hook (spinning up a server or browser) should expect it to run on every EditMode (or PlayMode) run
+  touching that assembly, not only runs that exercise its own scenarios. Revisiting this as a lazy,
+  first-scenario-triggered design (mirroring `[BeforeFeature]`) is tracked as a follow-up, not done
+  here.
 - `RunContainer` lives for exactly one Test Runner invocation (reset at the start of
   `RunBeforeTestRun`), never across two separate runs in the same Editor session - mirroring
   `FeatureContainer`'s own one-feature-file lifetime, one tier up.

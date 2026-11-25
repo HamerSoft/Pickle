@@ -99,6 +99,23 @@ namespace HamerSoft.Pickle.Tests.Editor.Reporting
 
     class StateHoldingSingleton { public int Value; }
 
+    // Constructor-injects the singleton an [BeforeTestRun] hook registered directly into RunContainer (not
+    // RunContainer itself) - pins that an [AfterTestRun] class can see it too, per the card's own "start a
+    // server once, stop it at the end" motivating case.
+    class AfterTestRunInjectingSingleton
+    {
+        public static List<int> SeenValues = new();
+        private readonly StateHoldingSingleton _singleton;
+        public AfterTestRunInjectingSingleton(StateHoldingSingleton singleton) => _singleton = singleton;
+        public void After() => SeenValues.Add(_singleton.Value);
+    }
+
+    class MultiFailingRunHooks
+    {
+        public void FirstFails() => throw new InvalidOperationException("first boom");
+        public void SecondFails() => throw new InvalidOperationException("second boom");
+    }
+
     public class PrettyReportCallbacksTests
     {
         [SetUp]
@@ -112,6 +129,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Reporting
             ReportAccumulator.Drain();
             ExplicitFeatureHooks.Calls.Clear();
             ExplicitRunHooks.Calls.Clear();
+            AfterTestRunInjectingSingleton.SeenValues.Clear();
             // PickleFeatureRun.For caches one HookRegistry per assembly for the whole run (ADR: that cache is
             // deliberately not per-feature) - several tests below call feature.Hooks.AddBeforeTestRun directly
             // (they must, to exercise the real KnownHookRegistries() path), which would otherwise accumulate
@@ -319,6 +337,55 @@ namespace HamerSoft.Pickle.Tests.Editor.Reporting
 
             var recorded = ReportAccumulator.Drain().Single(r => r.ScenarioTestName == "[BeforeTestRun]");
             Assert.IsFalse(recorded.Passed);
+        }
+
+        [Test]
+        public void AfterTestRun_CanConstructorInject_WhatBeforeTestRunRegisteredIntoRunContainer()
+        {
+            // Code review finding (Important #1): the run-level ScenarioContainer only exposed RunContainer
+            // itself to direct injection - anything a [BeforeTestRun] hook Register<T>()'d *into* RunContainer
+            // was invisible to a sibling [AfterTestRun] class injecting T directly, which instead got a fresh,
+            // auto-constructed T. Fixed by parenting the run-level ScenarioContainer through a FeatureContainer
+            // wrapping CurrentRunContainer, mirroring the fallback chain every other tier already uses.
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            PickleFeatureRun.FeatureSuitesByFullName["Suite.F"] = feature;
+            feature.Hooks.AddBeforeTestRun(typeof(ExplicitRunHooks).GetMethod(nameof(ExplicitRunHooks.RecordingBefore)));
+            feature.Hooks.AddAfterTestRun(typeof(AfterTestRunInjectingSingleton).GetMethod(nameof(AfterTestRunInjectingSingleton.After)));
+
+            new PrettyReportCallbacks.Callbacks().RunStarted(new FakeTestAdaptor { FullName = "root" });
+            new PrettyReportCallbacks.Callbacks().RunFinished(null);
+
+            Assert.AreEqual(new[] { 7 }, AfterTestRunInjectingSingleton.SeenValues);
+        }
+
+        [Test]
+        public void RunFinished_RecordsAndLogsEveryFailingAfterTestRunHook_NotJustTheFirst()
+        {
+            // Code review finding (Important #2): RunBeforeTestRun/RunAfterTestRun went through RunAndRethrow,
+            // which only ever rethrows failures[0] - a second or third failing [AfterTestRun] hook (which still
+            // runs, since stopAtFirstFailure is false for the After tier) was silently dropped: not logged, not
+            // recorded. Fixed by using the failures-list overloads (mirroring RunAfterFeatureAndRecord) and
+            // recording/logging every failure, each named by its own HookName.
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            PickleFeatureRun.FeatureSuitesByFullName["Suite.F"] = feature;
+            feature.Hooks.AddAfterTestRun(typeof(MultiFailingRunHooks).GetMethod(nameof(MultiFailingRunHooks.FirstFails)));
+            feature.Hooks.AddAfterTestRun(typeof(MultiFailingRunHooks).GetMethod(nameof(MultiFailingRunHooks.SecondFails)));
+
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("MultiFailingRunHooks\\.FirstFails failed"));
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("InvalidOperationException: first boom"));
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("MultiFailingRunHooks\\.SecondFails failed"));
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("InvalidOperationException: second boom"));
+
+            // ScenarioRunner.RunAfterTestRun() directly, not PrettyReportCallbacks.RunFinished - RunFinished
+            // itself drains and writes the accumulator to pickle-report.txt, so nothing would be left to read.
+            ScenarioRunner.RunAfterTestRun();
+
+            var recorded = ReportAccumulator.Drain().Single(r => r.ScenarioTestName == "[AfterTestRun]");
+            Assert.AreEqual(2, recorded.Steps.Count);
+            StringAssert.Contains("MultiFailingRunHooks.FirstFails", recorded.Steps[0].StepText);
+            StringAssert.Contains("first boom", recorded.Steps[0].FailureMessage);
+            StringAssert.Contains("MultiFailingRunHooks.SecondFails", recorded.Steps[1].StepText);
+            StringAssert.Contains("second boom", recorded.Steps[1].FailureMessage);
         }
     }
 }
