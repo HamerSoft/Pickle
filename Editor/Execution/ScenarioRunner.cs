@@ -468,8 +468,11 @@ namespace HamerSoft.Pickle.Editor.Execution
                     }
                     else
                     {
-                        foreach (var step in scenarioCase.Steps)
+                        var stepIndex = 0;
+                        for (; stepIndex < scenarioCase.Steps.Count; stepIndex++)
                         {
+                            var step = scenarioCase.Steps[stepIndex];
+
                             if (PickleDiagnostics.Enabled)
                             {
                                 Debug.Log($"[Pickle] Step: {step.Text}");
@@ -567,6 +570,11 @@ namespace HamerSoft.Pickle.Editor.Execution
 
                             if (failure != null)
                                 break;
+                        }
+
+                        for (var remaining = stepIndex + 1; failure != null && remaining < scenarioCase.Steps.Count; remaining++)
+                        {
+                            stepResults.Add(new PickleStepResult(scenarioCase.Steps[remaining].Text, PickleStepStatus.Skipped, null));
                         }
                     }
                 }

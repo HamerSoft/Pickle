@@ -231,9 +231,12 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             Assert.AreEqual(new[] { "four-start" }, RecordingSteps.Calls);
             var recorded = ReportAccumulator.Drain().Single();
             Assert.IsFalse(recorded.Passed);
-            Assert.AreEqual(1, recorded.Steps.Count);
+            Assert.AreEqual(2, recorded.Steps.Count);
             Assert.AreEqual("step four fails inside a nested coroutine", recorded.Steps[0].StepText);
             Assert.AreEqual("nested boom", recorded.Steps[0].FailureMessage);
+            Assert.AreEqual(PickleStepStatus.Failed, recorded.Steps[0].Status);
+            Assert.AreEqual("step one", recorded.Steps[1].StepText);
+            Assert.AreEqual(PickleStepStatus.Skipped, recorded.Steps[1].Status);
             Assert.IsFalse(recorded.Steps.Any(s => s.StepText == ScenarioRunner.ABANDONED_STEP_TEXT));
         }
 
@@ -1181,6 +1184,30 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
 
             var recorded = ReportAccumulator.Drain().Single();
             Assert.AreEqual(PickleStepStatus.Failed, recorded.Steps.Single().Status);
+        }
+
+        [Test]
+        public void Run_AFailingStep_RecordsEveryRemainingStepAsSkipped()
+        {
+            RecordingSteps.Calls.Clear();
+            var hooks = new HookRegistry();
+            var scenarioCase = new PickleScenarioCase("t", new[]
+            {
+                Step("step three fails"), Step("step one"), Step("step one"),
+            });
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            ReportAccumulator.Drain();
+
+            Assert.Throws<AssertionException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), hooks)));
+
+            var steps = ReportAccumulator.Drain().Single().Steps;
+            Assert.AreEqual(3, steps.Count);
+            Assert.AreEqual(PickleStepStatus.Failed, steps[0].Status);
+            Assert.AreEqual(PickleStepStatus.Skipped, steps[1].Status);
+            Assert.AreEqual(PickleStepStatus.Skipped, steps[2].Status);
+            CollectionAssert.IsEmpty(RecordingSteps.Calls, "a Skipped step's own method must never run");
         }
     }
 }
