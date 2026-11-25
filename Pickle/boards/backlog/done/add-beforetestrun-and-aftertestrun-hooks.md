@@ -1,6 +1,8 @@
 ---
 title: Add BeforeTestRun and AfterTestRun hooks
 reporter: Ruben Hamers
+labels:
+    - group-4-hook-system
 priority: low
 links:
     - type: relates-to
