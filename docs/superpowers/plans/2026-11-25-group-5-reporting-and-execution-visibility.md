@@ -448,23 +448,28 @@ git commit -m "feat: add PickleAttachment and AttachmentStore, writing attachmen
 Add to `ScenarioRunnerTests.cs`:
 
 ```csharp
+/// <summary>Constructor-injects IStepContext, mirroring ContextRecordingHooks' existing precedent - step/hook
+/// methods themselves take no DI parameters, only what the step text's own Cucumber Expression supplies.</summary>
 class AttachingSteps
 {
+    private readonly IStepContext _context;
+    public AttachingSteps(IStepContext context) => _context = context;
+
     [Given(@"^a step that attaches a file$")]
-    public void AttachOnce(IStepContext context) => context.Attach(new byte[] { 1, 2 }, "image/png", "shot");
+    public void AttachOnce() => _context.Attach(new byte[] { 1, 2 }, "image/png", "shot");
 
     [Given(@"^a step that attaches twice$")]
-    public void AttachTwice(IStepContext context)
+    public void AttachTwice()
     {
-        context.Attach(new byte[] { 1 }, "image/png");
-        context.Attach(new byte[] { 2 }, "image/png");
+        _context.Attach(new byte[] { 1 }, "image/png");
+        _context.Attach(new byte[] { 2 }, "image/png");
     }
 
     [Given(@"^a step that attaches nothing$")]
     public void AttachNothing() { }
 
     [Given(@"^a step that attaches with no name$")]
-    public void AttachWithNoName(IStepContext context) => context.Attach(new byte[] { 4 }, "image/png");
+    public void AttachWithNoName() => _context.Attach(new byte[] { 4 }, "image/png");
 }
 
 /// <summary>Constructor-injects IScenarioContext and attaches only when the scenario failed, mirroring the
@@ -484,7 +489,9 @@ class ScreenshotOnFailureHook
 /// step/scenario scope-prefix collision case. Neither depends on the scenario failing.</summary>
 class UnconditionalAttachingHook
 {
-    public void After(IScenarioContext context) => context.Attach(new byte[] { 3 }, "image/png");
+    private readonly IScenarioContext _context;
+    public UnconditionalAttachingHook(IScenarioContext context) => _context = context;
+    public void After() => _context.Attach(new byte[] { 3 }, "image/png");
 }
 ```
 
