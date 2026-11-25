@@ -535,7 +535,10 @@ namespace HamerSoft.Pickle.Editor.Execution
                                     stepOutcomeFailure = stepFailure;
                                 }
 
-                                stepResults.Add(new PickleStepResult(step.Text, stepOutcomeFailure == null ? PickleStepStatus.Passed : PickleStepStatus.Failed, stepOutcomeFailure?.Message));
+                                var status = stepOutcomeFailure == null ? PickleStepStatus.Passed
+                                    : stepOutcomeFailure is PickleMissingStepException ? PickleStepStatus.Undefined
+                                    : PickleStepStatus.Failed;
+                                stepResults.Add(new PickleStepResult(step.Text, status, stepOutcomeFailure?.Message));
                             }
 
                             stepContext.Passed = stepOutcomeFailure == null;

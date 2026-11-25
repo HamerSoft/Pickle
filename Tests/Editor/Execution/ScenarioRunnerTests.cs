@@ -1147,5 +1147,40 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             LogAssert.Expect(LogType.Log, "[Pickle] Scenario finished: my scenario - Failed");
             LogAssert.NoUnexpectedReceived();
         }
+
+        [Test]
+        public void Run_AnUnboundStep_RecordsUndefinedNotFailed()
+        {
+            var hooks = new HookRegistry();
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("a step nobody defined") });
+            var container = new ScenarioContainer();
+            // Scan only RecordingSteps: a whole-assembly scan also picks up ColorParameterTypeSteps, whose {color}
+            // type is only registered by another fixture, and that invalid pattern would mask the missing step.
+            var registry = new StepRegistry();
+            registry.ScanType(typeof(RecordingSteps));
+            ReportAccumulator.Drain(); // clear any carry-over from a previous test
+
+            Assert.Throws<PickleMissingStepException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, container, hooks)));
+
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.AreEqual(PickleStepStatus.Undefined, recorded.Steps.Single().Status);
+        }
+
+        [Test]
+        public void Run_AStepThatThrows_StillRecordsFailedNotUndefined()
+        {
+            var hooks = new HookRegistry();
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step three fails") });
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            ReportAccumulator.Drain();
+
+            Assert.Throws<AssertionException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), hooks)));
+
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.AreEqual(PickleStepStatus.Failed, recorded.Steps.Single().Status);
+        }
     }
 }
