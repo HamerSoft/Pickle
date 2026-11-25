@@ -98,6 +98,28 @@ namespace HamerSoft.Pickle.Tests.Editor.Reporting
         }
 
         [Test]
+        public void Format_AMediaTypeContainingAQuote_IsHtmlEncodedInsideTheDataUriAttribute()
+        {
+            var path = System.IO.Path.Combine(UnityEngine.Application.temporaryCachePath, "html-writer-quote.png");
+            System.IO.File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+            var result = new PickleScenarioResult
+            {
+                FeatureName = "F",
+                ScenarioTestName = "S",
+                Steps = new List<PickleStepResult>
+                {
+                    new("a step", PickleStepStatus.Passed, null,
+                        new[] { new PickleAttachment("shot", "image/png\"onerror=alert(1)", path) }),
+                }
+            };
+
+            var html = HtmlReportWriter.Format(new[] { result });
+
+            StringAssert.Contains("src=\"data:image/png&quot;onerror=alert(1);base64,", html);
+            StringAssert.DoesNotContain("\"onerror", html, "the raw quote must not break out of the attribute");
+        }
+
+        [Test]
         public void Format_AScenarioWithNoStepsAndNoAttachments_StillProducesValidOutput()
         {
             var result = new PickleScenarioResult { FeatureName = "F", ScenarioTestName = "S", Steps = new List<PickleStepResult>() };

@@ -128,7 +128,8 @@ namespace HamerSoft.Pickle.Editor.Reporting
 
             var base64 = Convert.ToBase64String(bytes);
             var mediaType = attachment.MediaType ?? "application/octet-stream";
-            var dataUri = $"data:{mediaType};base64,{base64}";
+            // Encoded like every other interpolated value: mediaType comes from the public Attach API.
+            var dataUri = $"data:{Encode(mediaType)};base64,{base64}";
 
             return mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
                 ? $"<img src=\"{dataUri}\" alt=\"{Encode(displayName)}\">"
