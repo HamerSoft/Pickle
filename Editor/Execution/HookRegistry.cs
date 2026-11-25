@@ -130,6 +130,27 @@ namespace HamerSoft.Pickle.Editor.Execution
         public AfterFeatureAttribute(params string[] tags) => Tags = HookRegistry.NormalizeTags(tags);
     }
 
+    /// <summary>Marks a method to run once before the whole Test Runner invocation - more precisely, once for
+    /// every participating test assembly's own <see cref="HookRegistry"/> (see <see cref="ScenarioRunner.RunBeforeTestRun"/>).
+    /// May return <c>void</c> or <see cref="IEnumerator"/>, but outside a running test there is no live coroutine
+    /// pump, so an <see cref="IEnumerator"/> hook here never gets real frames - it is always run bounded/synchronous.
+    /// A run has no tags, so this attribute has neither <c>Tags</c> nor <c>Expression</c>.</summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    public class BeforeTestRunAttribute : Attribute
+    {
+        /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
+        public int Order { get; set; }
+    }
+
+    /// <summary>Marks a method to run once after the whole Test Runner invocation - the <c>[AfterTestRun]</c>
+    /// counterpart to <see cref="BeforeTestRunAttribute"/>; see its own doc for the same caveats.</summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    public class AfterTestRunAttribute : Attribute
+    {
+        /// <summary>Hooks of the same kind run ascending by Order (default 0); ties keep discovery order.</summary>
+        public int Order { get; set; }
+    }
+
     /// <summary>A hook method that threw, together with the (unwrapped) exception it threw.</summary>
     public readonly struct HookFailure
     {
@@ -176,6 +197,8 @@ namespace HamerSoft.Pickle.Editor.Execution
         private readonly List<HookEntry> _afterSteps = new List<HookEntry>();
         private readonly List<HookEntry> _beforeFeatures = new List<HookEntry>();
         private readonly List<HookEntry> _afterFeatures = new List<HookEntry>();
+        private readonly List<HookEntry> _beforeTestRun = new List<HookEntry>();
+        private readonly List<HookEntry> _afterTestRun = new List<HookEntry>();
         private readonly HashSet<Assembly> _scannedAssemblies = new HashSet<Assembly>();
 
         /// <summary>
@@ -240,6 +263,18 @@ namespace HamerSoft.Pickle.Editor.Execution
             if (afterFeature != null)
             {
                 TryRegister(_afterFeatures, "AfterFeature", method, afterFeature.Tags, afterFeature.Order, afterFeature.Expression);
+            }
+
+            var beforeTestRun = method.GetCustomAttribute<BeforeTestRunAttribute>(inherit: false);
+            if (beforeTestRun != null)
+            {
+                _beforeTestRun.Add(new HookEntry(method, Array.Empty<string>(), beforeTestRun.Order));
+            }
+
+            var afterTestRun = method.GetCustomAttribute<AfterTestRunAttribute>(inherit: false);
+            if (afterTestRun != null)
+            {
+                _afterTestRun.Add(new HookEntry(method, Array.Empty<string>(), afterTestRun.Order));
             }
         }
 
@@ -312,6 +347,14 @@ namespace HamerSoft.Pickle.Editor.Execution
         /// </summary>
         public void AddAfterFeature(MethodInfo method, IReadOnlyList<string> tags = null, int order = 0, string expression = null) =>
             _afterFeatures.Add(new HookEntry(method, NormalizeTags(tags), order, expression));
+
+        /// <summary>Registers <paramref name="method"/> as a before-test-run hook, without needing the attribute.</summary>
+        public void AddBeforeTestRun(MethodInfo method, int order = 0) =>
+            _beforeTestRun.Add(new HookEntry(method, Array.Empty<string>(), order));
+
+        /// <summary>Registers <paramref name="method"/> as an after-test-run hook, without needing the attribute.</summary>
+        public void AddAfterTestRun(MethodInfo method, int order = 0) =>
+            _afterTestRun.Add(new HookEntry(method, Array.Empty<string>(), order));
 
         /// <summary>
         /// Runs every before-scenario hook, in discovery order, pumping any coroutine hooks to completion. Stops at
@@ -401,6 +444,25 @@ namespace HamerSoft.Pickle.Editor.Execution
         internal IEnumerator RunAfterFeature(ScenarioContainer container, IReadOnlyList<string> featureTags, List<HookFailure> failures)
         {
             return RunHooks(_afterFeatures, container, stopAtFirstFailure: false, featureTags, failures);
+        }
+
+        /// <summary>
+        /// Runs every before-test-run hook, in discovery order, pumping any coroutine hooks to completion. Stops at
+        /// the first hook that throws and rethrows that hook's own exception (not a reflection wrapper). A run has
+        /// no tags, so every registered hook here always matches.
+        /// </summary>
+        public IEnumerator RunBeforeTestRun(ScenarioContainer container)
+        {
+            return RunAndRethrow(_beforeTestRun, container, stopAtFirstFailure: true, Array.Empty<string>());
+        }
+
+        /// <summary>
+        /// Runs every after-test-run hook, in discovery order, pumping any coroutine hooks to completion. A failing
+        /// hook does not stop the remaining after-test-run hooks; the first failure is rethrown once they have all run.
+        /// </summary>
+        public IEnumerator RunAfterTestRun(ScenarioContainer container)
+        {
+            return RunAndRethrow(_afterTestRun, container, stopAtFirstFailure: false, Array.Empty<string>());
         }
 
         private static IEnumerator RunAndRethrow(List<HookEntry> hooks, ScenarioContainer container, bool stopAtFirstFailure,

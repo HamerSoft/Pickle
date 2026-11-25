@@ -225,7 +225,7 @@ namespace HamerSoft.Pickle.Editor.Execution
 
         public HookRegistry Hooks => Registries.Hooks;
 
-        public FeatureContainer FeatureContainer => _featureContainer ??= new FeatureContainer();
+        public FeatureContainer FeatureContainer => _featureContainer ??= new FeatureContainer(ScenarioRunner.CurrentRunContainer);
 
         public int? ScheduledCount { get; private set; }
         int _started;

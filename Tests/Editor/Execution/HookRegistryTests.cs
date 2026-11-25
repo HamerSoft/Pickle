@@ -103,6 +103,15 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         [BeforeScenario("ui", Expression = "@ui")] public void Conflicting() => Calls.Add("conflicting");
     }
 
+    [PickleIgnore]
+    class RunLevelHooks
+    {
+        public static List<string> Calls = new();
+        [BeforeTestRun(Order = 2)] public void Second() => Calls.Add("second");
+        [BeforeTestRun(Order = 1)] public void First() => Calls.Add("first");
+        [AfterTestRun] public void After() => Calls.Add("after");
+    }
+
     [TestFixture]
     public class HookRegistryTests
     {
@@ -577,6 +586,28 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             var e = registry.RunBeforeScenario(new ScenarioContainer(), new[] { "ui" });
             while (e.MoveNext()) { }
             Assert.AreEqual(new[] { "ui-not-slow" }, ExpressionScopedHooks.Calls);
+        }
+
+        [Test]
+        public void RunBeforeTestRun_RunsHooksInOrderAscending()
+        {
+            RunLevelHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(RunLevelHooks));
+            var e = registry.RunBeforeTestRun(new ScenarioContainer());
+            while (e.MoveNext()) { }
+            Assert.AreEqual(new[] { "first", "second" }, RunLevelHooks.Calls);
+        }
+
+        [Test]
+        public void RunAfterTestRun_RunsTheAfterTestRunHook()
+        {
+            RunLevelHooks.Calls.Clear();
+            var registry = new HookRegistry();
+            registry.ScanType(typeof(RunLevelHooks));
+            var e = registry.RunAfterTestRun(new ScenarioContainer());
+            while (e.MoveNext()) { }
+            Assert.AreEqual(new[] { "after" }, RunLevelHooks.Calls);
         }
     }
 }
