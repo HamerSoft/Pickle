@@ -70,6 +70,9 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
 
     public class GherkinSuiteAttributeTests
     {
+        [TearDown]
+        public void TearDown() => PickleTagFilter.Expression = null;
+
         [Test]
         public void BuildFrom_ReturnsOneSuitePerFeatureFile_WithOneTestPerScenario()
         {
@@ -153,6 +156,36 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
                 var tests = suites.Single(s => s.Name == "F").Tests;
                 CollectionAssert.AreEquivalent(new[] { "slow", "smoke" }, tests[0].Properties["Category"]);
                 CollectionAssert.AreEquivalent(new[] { "slow" }, tests[1].Properties["Category"]);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFrom_PickleTagFilterExcludesANonMatchingScenario_FromTheGeneratedSuite()
+        {
+            PickleTagFilter.Expression = "@smoke";
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: F\n  @smoke\n  Scenario: Keep\n    Given step one\n  Scenario: Drop\n    Given step one\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var names = suites.Single(s => s.Name == "F").Tests.Select(t => t.Name).ToList();
+                Assert.AreEqual(new[] { "Keep" }, names);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
+        public void BuildFrom_PickleTagFilter_LeavesScenarioTestNames_MatchingOnlyTheBuiltScenarios()
+        {
+            PickleTagFilter.Expression = "@smoke";
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: F\n  @smoke\n  Scenario: Keep\n    Given step one\n  Scenario: Drop\n    Given step one\n");
+            try
+            {
+                new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var run = PickleFeatureRun.FeatureSuitesByFullName.Values.Single(r => r.FeatureName == "F");
+                Assert.AreEqual(1, run.ScenarioTestNames.Count);
             }
             finally { DeleteTempFeature(featurePath); }
         }

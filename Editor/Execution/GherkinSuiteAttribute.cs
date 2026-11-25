@@ -81,6 +81,9 @@ namespace HamerSoft.Pickle.Editor.Execution
                 var cases = ScenarioStepListBuilder.Build(feature, scenario);
                 foreach (var scenarioCase in cases)
                 {
+                    if (!PickleTagFilter.Matches(scenarioCase.Tags))
+                        continue;
+
                     var testName = UniqueName(scenarioCase.TestName, usedTestNames);
                     var test = BuildScenarioTest(markerType, suite, testName, run, scenarioCase);
                     run.ScenarioTestNames.Add(test.FullName);
