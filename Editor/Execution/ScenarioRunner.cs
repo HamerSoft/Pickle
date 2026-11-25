@@ -39,6 +39,27 @@ namespace HamerSoft.Pickle.Editor.Execution
     }
 
     /// <summary>
+    /// What the running scenario is and how it's turned out so far - resolvable via <see cref="ScenarioContainer"/>
+    /// constructor injection from any hook tier, the same way <see cref="IStepContext"/> already is.
+    /// </summary>
+    public interface IScenarioContext
+    {
+        /// <summary>The scenario's own stable test name (see <c>ScenarioStepListBuilder</c>).</summary>
+        string Name { get; }
+
+        /// <summary>Every tag this scenario carries (feature + scenario + Examples-row tags, stripped and deduplicated).</summary>
+        IReadOnlyList<string> Tags { get; }
+
+        /// <summary>
+        /// <c>null</c> until the scenario's outcome is known - <c>true</c> inside a passing <c>[AfterScenario]</c>
+        /// hook, <c>false</c> inside a failing one, and still <c>null</c> inside every <c>[BeforeScenario]</c> hook.
+        /// Same read-safety caveat as <see cref="IStepContext"/>: safe to read synchronously or from within the
+        /// hook/step's own pumped <see cref="IEnumerator"/> only - not from a reference stashed and read later.
+        /// </summary>
+        bool? Passed { get; }
+    }
+
+    /// <summary>
     /// Runs one <see cref="PickleScenarioCase"/>'s steps in order: a before-scenario hook pass, then each
     /// step (matched, argument-bound, invoked, and pumped if it returns a coroutine), then an after-scenario
     /// hook pass, recording the outcome to <see cref="ReportAccumulator"/> and rethrowing the first failure so
@@ -65,6 +86,19 @@ namespace HamerSoft.Pickle.Editor.Execution
             public PickleStep Step { get; set; }
             public bool? Passed { get; set; }
             public Exception Failure { get; set; }
+        }
+
+        private sealed class PickleScenarioContext : IScenarioContext
+        {
+            public PickleScenarioContext(string name, IReadOnlyList<string> tags)
+            {
+                Name = name;
+                Tags = tags;
+            }
+
+            public string Name { get; }
+            public IReadOnlyList<string> Tags { get; }
+            public bool? Passed { get; set; }
         }
 
         /// <summary>Prefix of the report entry for a failed before-scenario hook ("[BeforeScenario] Type.Method").</summary>
@@ -158,6 +192,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             Exception failure = null;
             var afterHooksStarted = false;
             var recorded = false;
+            PickleScenarioContext scenarioContext = null;
 
             void Record()
             {
@@ -197,6 +232,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                     if (!afterHooksStarted)
                     {
                         afterHooksStarted = true;
+                        if (scenarioContext != null) scenarioContext.Passed = false;
                         var afterFailures = new List<HookFailure>();
                         var after = CoroutineRunner.Run(hooks.RunAfterScenario(container, scenarioCase.Tags, afterFailures),
                             e => stepResults.Add(new PickleStepResult(AFTER_HOOK_PREFIX, false, e.Message)));
@@ -261,6 +297,9 @@ namespace HamerSoft.Pickle.Editor.Execution
                 // class that mixes scenario- and step-level hooks and injects IStepContext resolves from either.
                 var stepContext = new PickleStepContext();
                 container.Register<IStepContext>(stepContext);
+
+                scenarioContext = new PickleScenarioContext(scenarioCase.TestName, scenarioCase.Tags);
+                container.Register<IScenarioContext>(scenarioContext);
 
                 if (feature != null && feature.MarkScenarioStarted())
                 {
@@ -410,6 +449,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                 // Past this point the abandoned-scenario cleanup must not run the after-hooks a second time (it
                 // stays pending only to record the scenario, should it be abandoned during its after-hooks).
                 afterHooksStarted = true;
+                if (scenarioContext != null) scenarioContext.Passed = failure == null;
 
                 var afterFailures = new List<HookFailure>();
                 var after = hooks.RunAfterScenario(container, scenarioCase.Tags, afterFailures);
@@ -530,6 +570,7 @@ namespace HamerSoft.Pickle.Editor.Execution
             // here exactly as it does on the normal path, not just when the run happens to go unfiltered.
             var container = feature.BuildScenarioContainer();
             container.Register<IStepContext>(new PickleStepContext());
+            container.Register<IScenarioContext>(new PickleScenarioContext("[AfterFeature, forced]", feature.FeatureTags));
             var finished = false;
             try
             {

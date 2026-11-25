@@ -141,6 +141,26 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         public void AfterStep() => Calls.Add($"after-step:{_context.Step.Text}");
     }
 
+    /// <summary>Constructor-injects IScenarioContext, mirroring ContextRecordingHooks' precedent for IStepContext.</summary>
+    class ScenarioContextRecordingHooks
+    {
+        public static List<string> Log = new();
+        private readonly IScenarioContext _context;
+        public ScenarioContextRecordingHooks(IScenarioContext context) => _context = context;
+        public void BeforeScenario() => Log.Add($"before|{_context.Name}|{string.Join(",", _context.Tags)}|{_context.Passed}");
+        public void AfterScenario() => Log.Add($"after|{_context.Name}|{_context.Passed}");
+    }
+
+    /// <summary>Constructor-injects IScenarioContext, mirroring StepContextInjectingAfterFeatureHook's precedent, to
+    /// pin that the backstop's container registers IScenarioContext too.</summary>
+    class ScenarioContextInjectingAfterFeatureHook
+    {
+        public static List<string> Calls = new();
+        private readonly IScenarioContext _context;
+        public ScenarioContextInjectingAfterFeatureHook(IScenarioContext context) => _context = context;
+        public void After() => Calls.Add(_context != null ? "resolved" : "null");
+    }
+
     [TestFixture]
     public class ScenarioRunnerTests
     {
@@ -161,6 +181,8 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             ExplicitFeatureHooks.Calls.Clear();
             StepClockInjectingAfterFeatureHook.Calls.Clear();
             StepContextInjectingAfterFeatureHook.Calls.Clear();
+            ScenarioContextRecordingHooks.Log.Clear();
+            ScenarioContextInjectingAfterFeatureHook.Calls.Clear();
             FeatureContainerRegisteringHook.SeenContainers.Clear();
             PickleDiagnostics.Enabled = false;
         }
@@ -737,6 +759,41 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             Assert.IsTrue(ReportAccumulator.Drain().Single().Passed);
         }
 
+        [Test]
+        public void Run_IScenarioContext_ReflectsNameTagsAndOutcome_AcrossBeforeAndAfterScenario()
+        {
+            ScenarioContextRecordingHooks.Log.Clear();
+            var hooks = new HookRegistry();
+            hooks.AddBeforeScenario(typeof(ScenarioContextRecordingHooks).GetMethod(nameof(ScenarioContextRecordingHooks.BeforeScenario)));
+            hooks.AddAfterScenario(typeof(ScenarioContextRecordingHooks).GetMethod(nameof(ScenarioContextRecordingHooks.AfterScenario)));
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") }, new[] { "ui", "smoke" });
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks));
+            Assert.AreEqual(new[] { "before|t|ui,smoke|", "after|t|True" }, ScenarioContextRecordingHooks.Log);
+        }
+
+        [Test]
+        public void Run_IScenarioContext_PassedIsFalse_WhenAStepFails()
+        {
+            ScenarioContextRecordingHooks.Log.Clear();
+            var hooks = new HookRegistry();
+            hooks.AddAfterScenario(typeof(ScenarioContextRecordingHooks).GetMethod(nameof(ScenarioContextRecordingHooks.AfterScenario)));
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step three fails") });
+            Assert.Throws<AssertionException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks)));
+            Assert.AreEqual(new[] { "after|t|False" }, ScenarioContextRecordingHooks.Log);
+        }
+
+        [Test]
+        public void RunPendingCleanup_IScenarioContext_PassedIsFalse_ForAnAbandonedScenario()
+        {
+            ScenarioContextRecordingHooks.Log.Clear();
+            var hooks = new HookRegistry();
+            hooks.AddAfterScenario(typeof(ScenarioContextRecordingHooks).GetMethod(nameof(ScenarioContextRecordingHooks.AfterScenario)));
+            StartAndAbandon(hooks);
+            ScenarioRunner.RunPendingCleanup();
+            Assert.AreEqual(new[] { "after|abandoned|False" }, ScenarioContextRecordingHooks.Log);
+        }
+
         static PickleStep Step(string text) => new PickleStep("Given", text, null, null);
 
         static IEnumerator Drive(IEnumerator e) { while (e.MoveNext()) yield return e.Current; }
@@ -982,6 +1039,25 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
 
             Assert.AreEqual(new[] { "resolved" }, StepContextInjectingAfterFeatureHook.Calls, "IStepContext must resolve on the backstop path, not just the normal one");
             CollectionAssert.IsEmpty(ReportAccumulator.Drain());
+        }
+
+        [Test]
+        public void RunAfterFeatureAndRecord_BuildsAContainer_WithIScenarioContextRegisteredToo()
+        {
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            feature.SetScheduledCount(2);
+            var hooks = new HookRegistry();
+            hooks.AddAfterFeature(typeof(ScenarioContextInjectingAfterFeatureHook).GetMethod(nameof(ScenarioContextInjectingAfterFeatureHook.After)));
+            ScenarioContextInjectingAfterFeatureHook.Calls.Clear();
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), "F",
+                Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+            ReportAccumulator.Drain();
+
+            ScenarioRunner.RunPendingAfterFeatures();
+
+            Assert.AreEqual(new[] { "resolved" }, ScenarioContextInjectingAfterFeatureHook.Calls,
+                "IScenarioContext must resolve on the backstop path, not just the normal one");
         }
 
         [Test]
