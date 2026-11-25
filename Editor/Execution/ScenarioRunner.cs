@@ -262,7 +262,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                 var stepResults = new List<PickleStepResult>();
                 foreach (var f in failures)
                 {
-                    stepResults.Add(new PickleStepResult($"{label} {f.HookName}", false, f.Exception.Message));
+                    stepResults.Add(new PickleStepResult($"{label} {f.HookName}", PickleStepStatus.Failed, f.Exception.Message));
                     Debug.LogError($"Pickle: {label} {f.HookName} failed: {f.Exception.Message}");
                     Debug.LogException(f.Exception);
                 }
@@ -272,7 +272,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                     var message = $"{label} was cut short before it finished. (Outside a running test it cannot " +
                         $"wait for frames, so it gets at most {CoroutineRunner.MAX_SYNCHRONOUS_ITERATIONS} steps.)";
                     Debug.LogError($"Pickle: {message}");
-                    stepResults.Add(new PickleStepResult(label, false, message));
+                    stepResults.Add(new PickleStepResult(label, PickleStepStatus.Failed, message));
                 }
 
                 if (stepResults.Count > 0)
@@ -347,7 +347,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                 var inAfterFeature = false;
                 try
                 {
-                    stepResults.Add(new PickleStepResult(ABANDONED_STEP_TEXT, false,
+                    stepResults.Add(new PickleStepResult(ABANDONED_STEP_TEXT, PickleStepStatus.Failed,
                         afterHooksStarted
                             ? "The scenario was stopped while its after-scenario hooks were running."
                             : "The scenario was stopped before it finished; its after-scenario hooks were run afterwards."));
@@ -357,7 +357,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                         if (scenarioContext != null) scenarioContext.Passed = false;
                         var afterFailures = new List<HookFailure>();
                         var after = CoroutineRunner.Run(hooks.RunAfterScenario(container, scenarioCase.Tags, afterFailures),
-                            e => stepResults.Add(new PickleStepResult(AFTER_HOOK_PREFIX, false, e.Message)));
+                            e => stepResults.Add(new PickleStepResult(AFTER_HOOK_PREFIX, PickleStepStatus.Failed, e.Message)));
                         try
                         {
                             while (after.MoveNext())
@@ -367,7 +367,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                         {
                             (after as IDisposable)?.Dispose();
                             foreach (var f in afterFailures)
-                                stepResults.Add(new PickleStepResult(AFTER_HOOK_PREFIX + f.HookName, false,
+                                stepResults.Add(new PickleStepResult(AFTER_HOOK_PREFIX + f.HookName, PickleStepStatus.Failed,
                                     f.Exception.Message));
                         }
 
@@ -392,7 +392,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                             {
                                 (afterFeature as IDisposable)?.Dispose();
                                 foreach (var f in afterFeatureFailures)
-                                    stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
+                                    stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX + f.HookName, PickleStepStatus.Failed, f.Exception.Message));
                             }
                         }
                     }
@@ -403,8 +403,8 @@ namespace HamerSoft.Pickle.Editor.Execution
                 {
                     if (!finished)
                         stepResults.Add(inAfterFeature
-                            ? new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX, false, AfterFeatureHooksCutShortText)
-                            : new PickleStepResult(AFTER_HOOK_PREFIX, false, AfterHooksCutShortText));
+                            ? new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX, PickleStepStatus.Failed, AfterFeatureHooksCutShortText)
+                            : new PickleStepResult(AFTER_HOOK_PREFIX, PickleStepStatus.Failed, AfterHooksCutShortText));
                     Record();
                 }
             }
@@ -441,7 +441,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                     if (beforeFeatureFailures.Count > 0)
                     {
                         var f = beforeFeatureFailures[0];
-                        stepResults.Add(new PickleStepResult(BEFORE_FEATURE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
+                        stepResults.Add(new PickleStepResult(BEFORE_FEATURE_HOOK_PREFIX + f.HookName, PickleStepStatus.Failed, f.Exception.Message));
                         failure = f.Exception;
                     }
                 }
@@ -463,7 +463,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                     if (beforeFailures.Count > 0)
                     {
                         var f = beforeFailures[0];
-                        stepResults.Add(new PickleStepResult(BEFORE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
+                        stepResults.Add(new PickleStepResult(BEFORE_HOOK_PREFIX + f.HookName, PickleStepStatus.Failed, f.Exception.Message));
                         failure = f.Exception;
                     }
                     else
@@ -497,7 +497,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                             {
                                 var f = beforeStepFailures[0];
                                 stepOutcomeFailure = f.Exception;
-                                stepResults.Add(new PickleStepResult(step.Text, false,
+                                stepResults.Add(new PickleStepResult(step.Text, PickleStepStatus.Failed,
                                     $"{BEFORE_STEP_HOOK_PREFIX}{f.HookName}: {f.Exception.Message}"));
                             }
                             else
@@ -535,7 +535,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                                     stepOutcomeFailure = stepFailure;
                                 }
 
-                                stepResults.Add(new PickleStepResult(step.Text, stepOutcomeFailure == null, stepOutcomeFailure?.Message));
+                                stepResults.Add(new PickleStepResult(step.Text, stepOutcomeFailure == null ? PickleStepStatus.Passed : PickleStepStatus.Failed, stepOutcomeFailure?.Message));
                             }
 
                             stepContext.Passed = stepOutcomeFailure == null;
@@ -557,7 +557,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                             foreach (var f in afterStepFailures)
                             {
                                 stepResults.Add(new PickleStepResult($"{AFTER_STEP_HOOK_PREFIX}{f.HookName} (after: {step.Text})",
-                                    false, f.Exception.Message));
+                                    PickleStepStatus.Failed, f.Exception.Message));
                                 if (failure == null)
                                     failure = f.Exception;
                             }
@@ -587,7 +587,7 @@ namespace HamerSoft.Pickle.Editor.Execution
 
                 foreach (var f in afterFailures)
                 {
-                    stepResults.Add(new PickleStepResult(AFTER_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
+                    stepResults.Add(new PickleStepResult(AFTER_HOOK_PREFIX + f.HookName, PickleStepStatus.Failed, f.Exception.Message));
                     if (failure == null)
                         failure = f.Exception;
                 }
@@ -611,7 +611,7 @@ namespace HamerSoft.Pickle.Editor.Execution
 
                     foreach (var f in afterFeatureFailures)
                     {
-                        stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
+                        stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX + f.HookName, PickleStepStatus.Failed, f.Exception.Message));
                         if (failure == null)
                             failure = f.Exception;
                     }
@@ -707,7 +707,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                     (after as IDisposable)?.Dispose();
                     foreach (var f in failures)
                     {
-                        stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX + f.HookName, false, f.Exception.Message));
+                        stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX + f.HookName, PickleStepStatus.Failed, f.Exception.Message));
                         // On the normal path an AfterFeature failure becomes the closing scenario's own NUnit
                         // failure (red in the Test Runner). Here the scenario that triggered this forced run has
                         // already finished (green) - a hook failure can never retroactively fail it, so it would
@@ -730,7 +730,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                 // same invisible-failure reason as above, is also logged to the console.
                 if (!finished)
                 {
-                    stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX, false, AfterFeatureHooksCutShortText));
+                    stepResults.Add(new PickleStepResult(AFTER_FEATURE_HOOK_PREFIX, PickleStepStatus.Failed, AfterFeatureHooksCutShortText));
                     UnityEngine.Debug.LogError(
                         $"Pickle: [AfterFeature] forced for feature '{feature.FeatureName}' was cut short: {AfterFeatureHooksCutShortText}");
                 }
