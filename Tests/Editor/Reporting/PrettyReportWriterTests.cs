@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using HamerSoft.Pickle.Editor.Reporting;
 using NUnit.Framework;
 
@@ -27,6 +28,34 @@ namespace HamerSoft.Pickle.Tests.Editor.Reporting
             StringAssert.Contains("Player picks up a gold coin", text);
             StringAssert.Contains("✔", text); // or another clear pass marker, builder's call
             StringAssert.Contains("no step definition found", text);
+        }
+
+        [Test]
+        public void Format_FailedSkippedAndUndefinedSteps_EachGetTheirOwnDistinctMarker()
+        {
+            var result = new PickleScenarioResult
+            {
+                FeatureName = "F",
+                ScenarioTestName = "S",
+                Steps = new List<PickleStepResult>
+                {
+                    new("failing step", PickleStepStatus.Failed, "boom"),
+                    new("skipped step", PickleStepStatus.Skipped, null),
+                    new("undefined step", PickleStepStatus.Undefined, "no step definition found"),
+                }
+            };
+
+            var lines = PrettyReportWriter.Format(new[] { result }).Split('\n');
+
+            string MarkerOf(string stepText) =>
+                lines.Single(l => l.TrimEnd('\r').EndsWith(" " + stepText)).Trim().Split(' ')[0];
+
+            var failed = MarkerOf("failing step");
+            var skipped = MarkerOf("skipped step");
+            var undefined = MarkerOf("undefined step");
+            Assert.AreEqual("✘", failed);
+            CollectionAssert.AllItemsAreUnique(new[] { failed, skipped, undefined },
+                $"expected three distinct markers, got '{failed}', '{skipped}', '{undefined}'");
         }
 
         [Test]

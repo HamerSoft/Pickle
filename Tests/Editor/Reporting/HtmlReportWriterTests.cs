@@ -50,6 +50,54 @@ namespace HamerSoft.Pickle.Tests.Editor.Reporting
         }
 
         [Test]
+        public void Format_AnUnnamedNonImageAttachment_RendersADownloadLink_NamedAfterItsFile()
+        {
+            var path = System.IO.Path.Combine(UnityEngine.Application.temporaryCachePath, "html-writer-unnamed.txt");
+            System.IO.File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+            var result = new PickleScenarioResult
+            {
+                FeatureName = "F",
+                ScenarioTestName = "S",
+                Steps = new List<PickleStepResult>
+                {
+                    new("a step", PickleStepStatus.Passed, null,
+                        new[] { new PickleAttachment(null, "text/plain", path) }),
+                }
+            };
+
+            var html = HtmlReportWriter.Format(new[] { result });
+
+            StringAssert.Contains("download=\"html-writer-unnamed.txt\"", html);
+            StringAssert.Contains(">html-writer-unnamed.txt</a>", html);
+            StringAssert.Contains("href=\"data:text/plain;base64,", html);
+            StringAssert.DoesNotContain("<img", html, "a non-image attachment must take the download-link branch");
+        }
+
+        [Test]
+        public void Format_AnAttachmentWhoseFileIsMissing_DoesNotThrow_AndStillRendersTheRestOfTheScenario()
+        {
+            var missing = System.IO.Path.Combine(UnityEngine.Application.temporaryCachePath, "html-writer-missing-" + System.Guid.NewGuid() + ".png");
+            var result = new PickleScenarioResult
+            {
+                FeatureName = "F",
+                ScenarioTestName = "S",
+                Steps = new List<PickleStepResult>
+                {
+                    new("first step", PickleStepStatus.Failed, "boom",
+                        new[] { new PickleAttachment("shot", "image/png", missing) }),
+                    new("second step", PickleStepStatus.Skipped, null),
+                }
+            };
+
+            string html = null;
+            Assert.DoesNotThrow(() => html = HtmlReportWriter.Format(new[] { result }));
+
+            StringAssert.Contains("second step", html);
+            StringAssert.Contains("could not be read", html);
+            StringAssert.EndsWith("</body></html>", html.TrimEnd());
+        }
+
+        [Test]
         public void Format_AScenarioWithNoStepsAndNoAttachments_StillProducesValidOutput()
         {
             var result = new PickleScenarioResult { FeatureName = "F", ScenarioTestName = "S", Steps = new List<PickleStepResult>() };

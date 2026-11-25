@@ -110,14 +110,29 @@ namespace HamerSoft.Pickle.Editor.Reporting
 
         private static string EmbedAttachment(PickleAttachment attachment)
         {
-            var bytes = File.ReadAllBytes(attachment.Path);
+            // An Attach(bytes, mediaType) call with no name leaves Name null - fall back to the file's own name so
+            // the link is never empty (and therefore invisible).
+            var displayName = string.IsNullOrEmpty(attachment.Name) ? Path.GetFileName(attachment.Path) : attachment.Name;
+
+            byte[] bytes;
+            try
+            {
+                bytes = File.ReadAllBytes(attachment.Path);
+            }
+            catch (Exception e)
+            {
+                // One missing or locked file must not abort the whole report.
+                return $"<div class=\"failure-message\">Attachment {Encode(displayName)} could not be read " +
+                       $"({Encode(attachment.Path)}): {Encode(e.Message)}</div>";
+            }
+
             var base64 = Convert.ToBase64String(bytes);
             var mediaType = attachment.MediaType ?? "application/octet-stream";
             var dataUri = $"data:{mediaType};base64,{base64}";
 
             return mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
-                ? $"<img src=\"{dataUri}\" alt=\"{Encode(attachment.Name)}\">"
-                : $"<a download=\"{Encode(attachment.Name)}\" href=\"{dataUri}\">{Encode(attachment.Name)}</a>";
+                ? $"<img src=\"{dataUri}\" alt=\"{Encode(displayName)}\">"
+                : $"<a download=\"{Encode(displayName)}\" href=\"{dataUri}\">{Encode(displayName)}</a>";
         }
 
         private static string StatusBadge(PickleStepStatus status)

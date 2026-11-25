@@ -101,34 +101,39 @@ namespace HamerSoft.Pickle.Editor.Execution
     {
         private sealed class PickleStepContext : IStepContext
         {
-            private readonly string _scenarioName;
+            // The attachment folder key - feature + scenario, not the scenario name alone (see AttachmentFolderKey).
+            private readonly string _attachmentFolder;
 
             // Lives for the whole scenario (one PickleStepContext instance is reused across every step) - never
             // reset per-step, unlike Attachments itself, so two attachments from two different steps in the same
             // scenario always get distinct file names rather than silently overwriting each other.
             private int _attachmentCount;
 
-            public PickleStepContext(string scenarioName) => _scenarioName = scenarioName;
+            public PickleStepContext(string attachmentFolder) => _attachmentFolder = attachmentFolder;
             public PickleStep Step { get; set; }
             public bool? Passed { get; set; }
             public Exception Failure { get; set; }
             public List<PickleAttachment> Attachments { get; set; } = new();
 
             public void Attach(byte[] data, string mediaType, string name = null) =>
-                Attachments.Add(AttachmentStore.Save(_scenarioName, "step", _attachmentCount++, data, mediaType, name));
+                Attachments.Add(AttachmentStore.Save(_attachmentFolder, "step", _attachmentCount++, data, mediaType, name));
 
             public void Attach(string filePath, string name = null) =>
-                Attachments.Add(AttachmentStore.SaveFromFile(_scenarioName, "step", _attachmentCount++, filePath, name));
+                Attachments.Add(AttachmentStore.SaveFromFile(_attachmentFolder, "step", _attachmentCount++, filePath, name));
         }
 
         private sealed class PickleScenarioContext : IScenarioContext
         {
             private int _attachmentCount;
 
-            public PickleScenarioContext(string name, IReadOnlyList<string> tags)
+            // The attachment folder key - kept separate from Name, which stays the scenario's own test name.
+            private readonly string _attachmentFolder;
+
+            public PickleScenarioContext(string name, IReadOnlyList<string> tags, string attachmentFolder)
             {
                 Name = name;
                 Tags = tags;
+                _attachmentFolder = attachmentFolder;
             }
 
             public string Name { get; }
@@ -137,11 +142,22 @@ namespace HamerSoft.Pickle.Editor.Execution
             public List<PickleAttachment> Attachments { get; } = new();
 
             public void Attach(byte[] data, string mediaType, string name = null) =>
-                Attachments.Add(AttachmentStore.Save(Name, "scenario", _attachmentCount++, data, mediaType, name));
+                Attachments.Add(AttachmentStore.Save(_attachmentFolder, "scenario", _attachmentCount++, data, mediaType, name));
 
             public void Attach(string filePath, string name = null) =>
-                Attachments.Add(AttachmentStore.SaveFromFile(Name, "scenario", _attachmentCount++, filePath, name));
+                Attachments.Add(AttachmentStore.SaveFromFile(_attachmentFolder, "scenario", _attachmentCount++, filePath, name));
         }
+
+        /// <summary>
+        /// The one flat folder name a scenario's attachments are written under: feature and scenario together.
+        /// A scenario's test name alone is only deduplicated within its own feature's suite, so two features that
+        /// each contain "Scenario: Happy path" would otherwise share a folder and overwrite each other's files.
+        /// </summary>
+        private static string AttachmentFolderKey(string featureName, string scenarioName) =>
+            $"{featureName} - {scenarioName}";
+
+        /// <summary>Scenario name/attachment-folder marker for a forced <c>[AfterFeature]</c> backstop run.</summary>
+        private const string FORCED_AFTER_FEATURE_NAME = "[AfterFeature, forced]";
 
         /// <summary>Prefix of the report entry for a failed before-scenario hook ("[BeforeScenario] Type.Method").</summary>
         private const string BEFORE_HOOK_PREFIX = "[BeforeScenario] ";
@@ -460,10 +476,11 @@ namespace HamerSoft.Pickle.Editor.Execution
             {
                 // Registered before the before-scenario hooks run (not just before the per-step loop) so a hook
                 // class that mixes scenario- and step-level hooks and injects IStepContext resolves from either.
-                var stepContext = new PickleStepContext(scenarioCase.TestName);
+                var attachmentFolder = AttachmentFolderKey(featureName, scenarioCase.TestName);
+                var stepContext = new PickleStepContext(attachmentFolder);
                 container.Register<IStepContext>(stepContext);
 
-                scenarioContext = new PickleScenarioContext(scenarioCase.TestName, scenarioCase.Tags);
+                scenarioContext = new PickleScenarioContext(scenarioCase.TestName, scenarioCase.Tags, attachmentFolder);
                 container.Register<IScenarioContext>(scenarioContext);
 
                 if (feature != null && feature.MarkScenarioStarted())
@@ -545,7 +562,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                                 var f = beforeStepFailures[0];
                                 stepOutcomeFailure = f.Exception;
                                 stepResults.Add(new PickleStepResult(step.Text, PickleStepStatus.Failed,
-                                    $"{BEFORE_STEP_HOOK_PREFIX}{f.HookName}: {f.Exception.Message}"));
+                                    $"{BEFORE_STEP_HOOK_PREFIX}{f.HookName}: {f.Exception.Message}", stepContext.Attachments));
                             }
                             else
                             {
@@ -746,8 +763,10 @@ namespace HamerSoft.Pickle.Editor.Execution
             // (see MixedScopeHooks for the precedent of mixing step/feature-level hooks on one class) must resolve
             // here exactly as it does on the normal path, not just when the run happens to go unfiltered.
             var container = feature.BuildScenarioContainer();
-            container.Register<IStepContext>(new PickleStepContext(feature.FeatureName));
-            var scenarioContext = new PickleScenarioContext("[AfterFeature, forced]", feature.FeatureTags);
+            // Keyed on the feature too, so two features' forced backstops never share one attachment folder.
+            var attachmentFolder = AttachmentFolderKey(feature.FeatureName, FORCED_AFTER_FEATURE_NAME);
+            container.Register<IStepContext>(new PickleStepContext(attachmentFolder));
+            var scenarioContext = new PickleScenarioContext(FORCED_AFTER_FEATURE_NAME, feature.FeatureTags, attachmentFolder);
             container.Register<IScenarioContext>(scenarioContext);
             var finished = false;
             try
@@ -800,7 +819,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                     ReportAccumulator.Record(new PickleScenarioResult
                     {
                         FeatureName = feature.FeatureName,
-                        ScenarioTestName = "[AfterFeature, forced]",
+                        ScenarioTestName = FORCED_AFTER_FEATURE_NAME,
                         Steps = stepResults,
                         Attachments = scenarioContext.Attachments
                     });

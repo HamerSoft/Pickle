@@ -47,7 +47,8 @@ tasks (Task 8: HTML; this task, Task 9: Cucumber Messages), one ADR covering bot
   `PickleStepResult` (status upper-cased from `PickleStepStatus` - `PASSED`/`FAILED`/`SKIPPED`/
   `UNDEFINED`, with a `message` field when `FailureMessage` is set), one `attachment` message per
   `PickleAttachment` on either the step or the scenario (`body` base64-encoded via
-  `Convert.ToBase64String(File.ReadAllBytes(...))`, `mediaType` from `PickleAttachment.MediaType`),
+  `Convert.ToBase64String(File.ReadAllBytes(...))`, `mediaType` from `PickleAttachment.MediaType`,
+  the attachment's name in the protocol's own `fileName` field),
   and one `testCaseFinished`. **Not full protocol fidelity** (explicitly out of scope - see the
   design doc's Non-goals): no `source`/`gherkinDocument`/`pickle` envelope triplet, so a strict
   Cucumber Messages consumer that expects those first (rather than treating each envelope
@@ -72,12 +73,17 @@ tasks (Task 8: HTML; this task, Task 9: Cucumber Messages), one ADR covering bot
 ## Consequences
 
 - A run's result is now browsable as a real HTML page (with attachments visible inline, no
-  separate file to open) and consumable by Cucumber-ecosystem tooling that reads Messages NDJSON,
-  on top of the existing plain-text report - all three written from one drain, so none can drift
-  out of sync with another about what actually happened in the run.
+  separate file to open), plus an NDJSON stream shaped after Cucumber Messages, on top of the
+  existing plain-text report - all three written from one drain, so none can drift out of sync
+  with another about what actually happened in the run. The NDJSON is a best-effort subset
+  sufficient to render a readable summary; it has not been verified against any specific real
+  Cucumber Messages consumer, and no compatibility with Cucumber-ecosystem tooling is claimed.
 - The Cucumber Messages output is NOT a drop-in replacement for an upstream Cucumber Messages
   producer: a consumer that validates the full envelope sequence (source, gherkinDocument, pickle,
-  testRunStarted, ...) will reject this stream. Documented here and in the writer's own doc
+  testRunStarted, ...) will reject this stream. Field names follow the real schema where one
+  exists (`attachment.fileName`); `testCase` additionally carries `name`/`featureName`, which are
+  Pickle-specific extras, not protocol fields (the real `TestCase` has only `id`/`pickleId`/
+  `testSteps` - names live on the omitted `pickle`/`gherkinDocument` messages). Documented here and in the writer's own doc
   comment so a future integration attempt starts from an accurate expectation rather than
   rediscovering the gap by trial and error.
 - Hand-built JSON means a future message type with real nesting (e.g. a `parameterType` message,
@@ -89,7 +95,7 @@ tasks (Task 8: HTML; this task, Task 9: Cucumber Messages), one ADR covering bot
 
 - `docs/superpowers/plans/2026-11-25-group-5-reporting-and-execution-visibility.md`
 - `docs/superpowers/specs/2026-11-25-group-5-reporting-and-execution-visibility-design.md`
-- Board card: `Pickle/boards/backlog/todo/add-html-and-cucumber-messages-report-formats.md`
+- Board card: `Pickle/boards/backlog/done/add-html-and-cucumber-messages-report-formats.md`
 - `Editor/Reporting/HtmlReportWriter.cs`, `Editor/Reporting/CucumberMessagesReportWriter.cs`,
   `Editor/Reporting/PrettyReportCallbacks.cs` (`RunFinished`'s single `Drain()` call feeding all
   three writers), `Editor/Reporting/ReportAccumulator.cs`

@@ -58,6 +58,11 @@ namespace HamerSoft.Pickle.Editor.Reporting
             var testCaseId = $"tc-{scenarioIndex}";
             var testCaseStartedId = $"tcs-{scenarioIndex}";
 
+            // "name" and "featureName" are NOT real TestCase fields (the protocol's TestCase carries only id/
+            // pickleId/testSteps; a scenario's name lives on its Pickle and a feature's on its GherkinDocument,
+            // neither of which this subset emits - see ADR 0031). Kept as Pickle-specific extras so the stream
+            // stays readable on its own.
+
             AppendLine(builder,
                 $"{{\"testCase\":{{\"id\":{Str(testCaseId)},\"name\":{Str(scenario.ScenarioTestName)},\"featureName\":{Str(scenario.FeatureName)}}}}}");
             AppendLine(builder,
@@ -96,12 +101,26 @@ namespace HamerSoft.Pickle.Editor.Reporting
 
         private static string Attachment(string testCaseStartedId, string testStepId, PickleAttachment attachment)
         {
-            var bytes = File.ReadAllBytes(attachment.Path);
-            var body = Convert.ToBase64String(bytes);
-            var mediaType = attachment.MediaType ?? "application/octet-stream";
+            string body, mediaType, contentEncoding;
+            try
+            {
+                body = Convert.ToBase64String(File.ReadAllBytes(attachment.Path));
+                mediaType = attachment.MediaType ?? "application/octet-stream";
+                contentEncoding = "BASE64";
+            }
+            catch (Exception e)
+            {
+                // One missing or locked file must not abort the whole report: emit a plain-text placeholder
+                // attachment in its place instead.
+                body = $"Pickle: attachment file could not be read ({attachment.Path}): {e.Message}";
+                mediaType = "text/plain";
+                contentEncoding = "IDENTITY";
+            }
+
             var stepField = testStepId == null ? string.Empty : $",\"testStepId\":{Str(testStepId)}";
+            // "fileName" is the protocol's own Attachment field for the user-supplied attachment name.
             return
-                $"{{\"attachment\":{{\"testCaseStartedId\":{Str(testCaseStartedId)}{stepField},\"testStepName\":{Str(attachment.Name)},\"mediaType\":{Str(mediaType)},\"contentEncoding\":\"BASE64\",\"body\":{Str(body)}}}}}";
+                $"{{\"attachment\":{{\"testCaseStartedId\":{Str(testCaseStartedId)}{stepField},\"fileName\":{Str(attachment.Name)},\"mediaType\":{Str(mediaType)},\"contentEncoding\":{Str(contentEncoding)},\"body\":{Str(body)}}}}}";
         }
 
         private static string StatusName(PickleStepStatus status) => status switch

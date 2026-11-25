@@ -184,6 +184,44 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
 
         [Given(@"^a step that attaches with no name$")]
         public void AttachWithNoName() => _context.Attach(new byte[] { 4 }, "image/png");
+
+        [Given(@"^a step that attaches the byte (\d+) with no name$")]
+        public void AttachByteWithNoName(string value) => _context.Attach(new[] { byte.Parse(value) }, "image/png");
+    }
+
+    /// <summary>A [BeforeStep] hook that attaches, then fails - pins that the attachment still lands on that
+    /// step's own PickleStepResult, not dropped along with the step action it prevented.</summary>
+    class AttachingThenThrowingBeforeStepHook
+    {
+        private readonly IStepContext _context;
+        public AttachingThenThrowingBeforeStepHook(IStepContext context) => _context = context;
+        public void Before()
+        {
+            _context.Attach(new byte[] { 5 }, "image/png", "before-step");
+            throw new InvalidOperationException("before-step attach boom");
+        }
+    }
+
+    /// <summary>An [AfterStep] hook that attaches on the normal (passing) path.</summary>
+    class AttachingAfterStepHook
+    {
+        private readonly IStepContext _context;
+        public AttachingAfterStepHook(IStepContext context) => _context = context;
+        public void After() => _context.Attach(new byte[] { 6 }, "image/png", "after-step");
+    }
+
+    /// <summary>An [AfterFeature] hook that attaches a distinct byte on every call (no name), then fails - so two
+    /// different features' forced backstops each produce a recorded result with a distinguishable file.</summary>
+    class CountingAttachingThenThrowingAfterFeatureHook
+    {
+        public static byte Next;
+        private readonly IScenarioContext _context;
+        public CountingAttachingThenThrowingAfterFeatureHook(IScenarioContext context) => _context = context;
+        public void After()
+        {
+            _context.Attach(new[] { Next++ }, "image/png");
+            throw new InvalidOperationException("after boom");
+        }
     }
 
     /// <summary>Constructor-injects IScenarioContext and attaches only when the scenario failed, mirroring the
@@ -1364,6 +1402,95 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             Assert.AreNotEqual(stepAttachment.Path, scenarioAttachment.Path);
             Assert.AreEqual(4, File.ReadAllBytes(stepAttachment.Path)[0]);
             Assert.AreEqual(3, File.ReadAllBytes(scenarioAttachment.Path)[0]);
+        }
+
+        [Test]
+        public void Attach_TwoSameNamedScenariosInDifferentFeatures_DoNotOverwriteEachOthersFiles()
+        {
+            // Scenario names are only deduplicated within one feature's own suite, so two .feature files can each
+            // contain "Scenario: Happy path" - the attachment folder must be keyed on feature + scenario.
+            var hooks = new HookRegistry();
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(AttachingSteps).Assembly);
+            ReportAccumulator.Drain();
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("Happy path",
+                    new[] { Step("a step that attaches the byte 11 with no name") }),
+                "Feature A", registry, new ScenarioContainer(), hooks));
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("Happy path",
+                    new[] { Step("a step that attaches the byte 22 with no name") }),
+                "Feature B", registry, new ScenarioContainer(), hooks));
+
+            var recorded = ReportAccumulator.Drain();
+            var first = recorded[0].Steps.Single().Attachments.Single();
+            var second = recorded[1].Steps.Single().Attachments.Single();
+            Assert.AreNotEqual(first.Path, second.Path);
+            CollectionAssert.AreEqual(new byte[] { 11 }, File.ReadAllBytes(first.Path), "the first feature's file must not be overwritten");
+            CollectionAssert.AreEqual(new byte[] { 22 }, File.ReadAllBytes(second.Path));
+        }
+
+        [Test]
+        public void RunAfterFeatureAndRecord_TwoFeaturesForcedBackstops_DoNotOverwriteEachOthersAttachments()
+        {
+            CountingAttachingThenThrowingAfterFeatureHook.Next = 31;
+            var hooks = new HookRegistry();
+            hooks.AddAfterFeature(typeof(CountingAttachingThenThrowingAfterFeatureHook)
+                .GetMethod(nameof(CountingAttachingThenThrowingAfterFeatureHook.After)));
+            foreach (var name in new[] { "FA", "FB" })
+            {
+                var feature = new PickleFeatureRun(name, GetType().Assembly);
+                feature.SetScheduledCount(2);
+                RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), name,
+                    Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+            }
+            ReportAccumulator.Drain();
+
+            for (var i = 0; i < 2; i++)
+            {
+                LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("Pickle: \\[AfterFeature\\].*failed for feature 'F[AB]'"));
+                LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("InvalidOperationException: after boom"));
+            }
+            ScenarioRunner.RunPendingAfterFeatures();
+
+            var attachments = ReportAccumulator.Drain().Select(r => r.Attachments.Single()).ToList();
+            Assert.AreEqual(2, attachments.Count);
+            Assert.AreNotEqual(attachments[0].Path, attachments[1].Path);
+            CollectionAssert.AreEquivalent(new byte[] { 31, 32 },
+                attachments.Select(a => File.ReadAllBytes(a.Path).Single()).ToArray(),
+                "each forced backstop's file must still hold its own bytes");
+        }
+
+        [Test]
+        public void Attach_FromABeforeStepHookThatThenFails_LandsOnThatStepsResult()
+        {
+            var hooks = new HookRegistry();
+            hooks.AddBeforeStep(typeof(AttachingThenThrowingBeforeStepHook).GetMethod(nameof(AttachingThenThrowingBeforeStepHook.Before)));
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") });
+            ReportAccumulator.Drain();
+
+            Assert.Throws<InvalidOperationException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks)));
+
+            var step = ReportAccumulator.Drain().Single().Steps.Single();
+            Assert.AreEqual(PickleStepStatus.Failed, step.Status);
+            Assert.AreEqual("before-step", step.Attachments.Single().Name);
+        }
+
+        [Test]
+        public void Attach_FromAnAfterStepHook_OnAPassingStep_LandsOnThatStepsResult()
+        {
+            // The PickleStepResult is constructed before [AfterStep] hooks run; this pins that it holds the same
+            // Attachments list those hooks still add to, so their attachments are not lost.
+            var hooks = new HookRegistry();
+            hooks.AddAfterStep(typeof(AttachingAfterStepHook).GetMethod(nameof(AttachingAfterStepHook.After)));
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") });
+            ReportAccumulator.Drain();
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks));
+
+            var step = ReportAccumulator.Drain().Single().Steps.Single();
+            Assert.AreEqual(PickleStepStatus.Passed, step.Status);
+            Assert.AreEqual("after-step", step.Attachments.Single().Name);
         }
     }
 }

@@ -82,6 +82,30 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void Run_AScenarioOutlineWithAnUndefinedStepInEveryRow_ReportsEachRowUnderItsOwnDistinctName()
+        {
+            var featureName = "Outline " + Guid.NewGuid().ToString("N");
+            var path = WriteTempFeature(typeof(DryRunMarker).Assembly,
+                $"Feature: {featureName}\n" +
+                "  Scenario Outline: Eats <count> pickles\n" +
+                "    Given an undefined outline step eating <count> pickles\n" +
+                "    Examples:\n" +
+                "      | count |\n" +
+                "      | 1     |\n" +
+                "      | 2     |\n" +
+                "      | 3     |\n");
+            try
+            {
+                var failures = PickleDryRun.Run(typeof(DryRunMarker).Assembly).Failures
+                    .Where(f => f.FeatureName == featureName).ToList();
+                Assert.AreEqual(3, failures.Count);
+                CollectionAssert.AllItemsAreUnique(failures.Select(f => f.ScenarioName).ToList(),
+                    "each Examples row must be identifiable by its own per-row scenario name");
+            }
+            finally { DeleteTempFeature(path); }
+        }
+
+        [Test]
         public void Run_NeverExecutesTheStepsOwnMethod()
         {
             RecordingSteps.Calls.Clear();

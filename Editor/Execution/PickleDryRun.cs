@@ -63,7 +63,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                     {
                         if (e is PickleMissingStepException missing)
                             missing.Snippet = MissingStepSnippetGenerator.Generate(step.Keyword, step.Text);
-                        failures.Add(new PickleDryRunFailure(feature.Name, scenario.Name, step.Text, e));
+                        failures.Add(new PickleDryRunFailure(feature.Name, scenarioCase.TestName, step.Text, e));
                     }
                 }
             }

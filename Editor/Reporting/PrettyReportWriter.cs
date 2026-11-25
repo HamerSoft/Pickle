@@ -9,8 +9,11 @@ namespace HamerSoft.Pickle.Editor.Reporting
     {
         private const string PASS_MARKER = "✔";
         private const string FAIL_MARKER = "✘";
+        private const string SKIPPED_MARKER = "-";
+        private const string UNDEFINED_MARKER = "?";
 
-        /// <summary>Formats every scenario's feature name, test name, and per-step pass/fail outcome as plain text.</summary>
+        /// <summary>Formats every scenario's feature name, test name, and per-step outcome as plain text - one
+        /// marker per <see cref="PickleStepStatus"/>: ✔ passed, ✘ failed, - skipped, ? undefined.</summary>
         public static string Format(IReadOnlyList<PickleScenarioResult> results)
         {
             var builder = new StringBuilder();
@@ -25,7 +28,7 @@ namespace HamerSoft.Pickle.Editor.Reporting
                 {
                     foreach (var step in scenario.Steps)
                     {
-                        var stepMarker = step.Passed ? PASS_MARKER : FAIL_MARKER;
+                        var stepMarker = StepMarker(step.Status);
                         builder.Append("    ").Append(stepMarker).Append(" ").AppendLine(step.StepText);
 
                         if (!step.Passed && !string.IsNullOrEmpty(step.FailureMessage))
@@ -40,6 +43,14 @@ namespace HamerSoft.Pickle.Editor.Reporting
 
             return builder.ToString();
         }
+
+        private static string StepMarker(PickleStepStatus status) => status switch
+        {
+            PickleStepStatus.Passed => PASS_MARKER,
+            PickleStepStatus.Skipped => SKIPPED_MARKER,
+            PickleStepStatus.Undefined => UNDEFINED_MARKER,
+            _ => FAIL_MARKER,
+        };
 
         /// <summary>Formats <paramref name="results"/> and writes the text to <paramref name="filePath"/>,
         /// creating the containing directory if needed and overwriting any existing file.</summary>

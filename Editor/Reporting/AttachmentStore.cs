@@ -6,7 +6,7 @@ using UnityEngine;
 namespace HamerSoft.Pickle.Editor.Reporting
 {
     /// <summary>
-    /// Writes attachments to "&lt;project&gt;/Logs/pickle-attachments/&lt;scenario&gt;/" immediately, so a run
+    /// Writes attachments to "&lt;project&gt;/Logs/pickle-attachments/&lt;feature - scenario&gt;/" immediately, so a run
     /// that crashes later still leaves its screenshots behind.
     /// </summary>
     internal static class AttachmentStore

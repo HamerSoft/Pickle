@@ -269,7 +269,60 @@ namespace HamerSoft.Pickle.Tests.Editor.Reporting
             Assert.AreEqual(failureMessage, stepResult["message"]);
 
             var attachment = FirstEnvelopeNamed(parsed, "attachment");
-            Assert.AreEqual(attachmentName, attachment["testStepName"]);
+            Assert.AreEqual(attachmentName, attachment["fileName"]);
+        }
+
+        [Test]
+        public void Format_AnAttachmentsName_IsEmittedAsTheProtocolsFileNameField()
+        {
+            // The real Cucumber Messages Attachment schema names this field "fileName" ("Suggested file name of
+            // the attachment"); "testStepName" is not a protocol field.
+            var path = System.IO.Path.Combine(UnityEngine.Application.temporaryCachePath, "cm-writer-filename-test.txt");
+            System.IO.File.WriteAllBytes(path, new byte[] { 1 });
+            var result = new PickleScenarioResult
+            {
+                FeatureName = "F",
+                ScenarioTestName = "S",
+                Steps = new List<PickleStepResult>
+                {
+                    new("a step", PickleStepStatus.Passed, null, new[] { new PickleAttachment("note", "text/plain", path) }),
+                }
+            };
+
+            var attachment = FirstEnvelopeNamed(ParseAllLines(CucumberMessagesReportWriter.Format(new[] { result })), "attachment");
+
+            Assert.AreEqual("note", attachment["fileName"]);
+            CollectionAssert.DoesNotContain(attachment.Keys, "testStepName");
+        }
+
+        [Test]
+        public void Format_AnAttachmentWhoseFileIsMissing_DoesNotThrow_AndStillEmitsTheRestOfTheScenario()
+        {
+            var missing = System.IO.Path.Combine(UnityEngine.Application.temporaryCachePath, "cm-writer-missing-" + Guid.NewGuid() + ".png");
+            var result = new PickleScenarioResult
+            {
+                FeatureName = "F",
+                ScenarioTestName = "S",
+                Steps = new List<PickleStepResult>
+                {
+                    new("first step", PickleStepStatus.Failed, "boom",
+                        new[] { new PickleAttachment("shot", "image/png", missing) }),
+                    new("second step", PickleStepStatus.Skipped, null),
+                }
+            };
+
+            string formatted = null;
+            Assert.DoesNotThrow(() => formatted = CucumberMessagesReportWriter.Format(new[] { result }));
+
+            var parsed = ParseAllLines(formatted); // every line, including the placeholder, must still parse
+            Assert.AreEqual(2, parsed.Count(d => d.ContainsKey("testStepFinished")));
+            CollectionAssert.Contains(parsed[^1].Keys, "testRunFinished");
+            Assert.IsTrue(parsed.Any(d => d.ContainsKey("testCaseFinished")));
+
+            var placeholder = FirstEnvelopeNamed(parsed, "attachment");
+            Assert.AreEqual("IDENTITY", placeholder["contentEncoding"]);
+            Assert.AreEqual("text/plain", placeholder["mediaType"]);
+            StringAssert.Contains("could not be read", (string)placeholder["body"]);
         }
     }
 }
