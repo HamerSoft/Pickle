@@ -171,3 +171,16 @@ public static RectInt ParseRectInt(string raw)
 ```
 
 ## LayerMask
+
+Literal syntax: a quoted, comma-separated layer-name list, e.g. `"Player"` or `"Player,Enemy"`.
+`LayerMask.GetMask` already returns the bitwise OR of every named layer, so `"Player,Enemy"`
+resolves to both layers' bits set, not just the first name's.
+
+```csharp
+[ParameterType("layermask", "\"[A-Za-z0-9_ ]+(?:,[A-Za-z0-9_ ]+)*\"")]
+public static LayerMask ParseLayerMask(string raw)
+{
+    var names = raw.Trim('"').Split(',');
+    return LayerMask.GetMask(names);
+}
+```
