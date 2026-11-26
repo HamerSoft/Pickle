@@ -75,6 +75,15 @@ namespace HamerSoft.Pickle.Editor.Discovery
                         throw Mismatch(binding, step, "the method expects a doc string but the step has none");
                     }
                 }
+                else if (last == typeof(PickleDocString))
+                {
+                    hasTrailing = true;
+                    if (step.DocString == null)
+                    {
+                        throw Mismatch(binding, step, "the method expects a doc string but the step has none");
+                    }
+                    trailing = new PickleDocString(step.DocString, step.DocStringMediaType);
+                }
                 else if (step.Table != null && IsAutoBindableTableType(last, out var listElementType))
                 {
                     hasTrailing = true;

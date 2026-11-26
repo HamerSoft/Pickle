@@ -119,6 +119,7 @@ namespace HamerSoft.Pickle.Editor.Parsing
         {
             PickleDataTable table = null;
             string docString = null;
+            string docStringMediaType = null;
 
             switch (step.Argument)
             {
@@ -127,10 +128,11 @@ namespace HamerSoft.Pickle.Editor.Parsing
                     break;
                 case DocString docStringArgument:
                     docString = docStringArgument.Content;
+                    docStringMediaType = docStringArgument.ContentType;
                     break;
             }
 
-            return new PickleStep(step.Keyword, step.Text, table, docString);
+            return new PickleStep(step.Keyword, step.Text, table, docString, docStringMediaType);
         }
 
         private static PickleDataTable MapDataTable(DataTable dataTable)

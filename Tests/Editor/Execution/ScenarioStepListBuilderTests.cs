@@ -91,6 +91,19 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void Build_SubstitutesDocStringContent_ButNeverTheMediaType()
+        {
+            var step = new PickleStep("Given", "the payload is", null, "{\"amount\": <amount>}", "json");
+            var rows = new List<IReadOnlyDictionary<string, string>> { new Dictionary<string, string> { ["amount"] = "5" } };
+            var scenario = new PickleScenario("Gold pickup", new[] { step }, Array.Empty<string>(), new PickleExamples(new[] { "amount" }, rows));
+
+            var cases = ScenarioStepListBuilder.Build(EmptyFeature, scenario);
+
+            Assert.AreEqual("{\"amount\": 5}", cases[0].Steps[0].DocString);
+            Assert.AreEqual("json", cases[0].Steps[0].DocStringMediaType);
+        }
+
+        [Test]
         public void Build_LeavesAnUnmatchedPlaceholder_AsLiteralText_InADataTableCell()
         {
             var step = new PickleStep("Given", "the wallet contains", new PickleDataTable(new[] { (IReadOnlyList<string>)new[] { "gold", "<amount>" } }), null);

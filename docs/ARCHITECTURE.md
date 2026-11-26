@@ -58,7 +58,10 @@ Pickle's own, deliberately thin document model (`PickleDocumentModel.cs`):
 - `PickleExamples` — **every** `Examples:` block of one outline, concatenated in file order (not
   just the first). `Columns` is the union of every block's headers; each row only carries its own
   block's columns, and `RowTags` carries each row's own block's tags in parallel.
-- `PickleStep` — keyword, text, and an optional trailing `PickleDataTable` or doc-string.
+- `PickleStep` — keyword, text, and an optional trailing `PickleDataTable` or doc-string. A doc
+  string's media type (e.g. the `json` in ` ```json `) is preserved alongside its content; a step
+  method binds either the raw `string` (content only, as before) or a `PickleDocString` (content
+  + media type) as its trailing parameter.
 
 Step patterns are compiled by `StepPatternCompiler`, which decides per-pattern whether it is a raw
 regex or a Cucumber Expression (`{int}`, `{word}`, `{string}`, `{float}`, `{long}`, `{double}`,

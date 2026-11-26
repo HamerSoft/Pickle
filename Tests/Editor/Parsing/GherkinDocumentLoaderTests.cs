@@ -59,6 +59,22 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
         }
 
         [Test]
+        public void Load_PreservesADocStringsMediaType()
+        {
+            var feature = LoadText(
+                "Feature: F\n  Scenario: S\n    Given a step\n      \"\"\"json\n      {\"a\":1}\n      \"\"\"\n");
+            Assert.AreEqual("json", feature.Scenarios[0].Steps[0].DocStringMediaType);
+        }
+
+        [Test]
+        public void Load_DocStringMediaType_IsNull_WhenNoneIsWritten()
+        {
+            var feature = LoadText(
+                "Feature: F\n  Scenario: S\n    Given a step\n      \"\"\"\n      plain\n      \"\"\"\n");
+            Assert.IsNull(feature.Scenarios[0].Steps[0].DocStringMediaType);
+        }
+
+        [Test]
         public void Load_ConcatenatesTheRowsOfEveryExamplesBlock()
         {
             var feature = LoadText(

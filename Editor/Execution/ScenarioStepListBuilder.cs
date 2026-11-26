@@ -80,7 +80,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                 {
                     current = char.ToUpperInvariant(trimmed[0]) + trimmed.Substring(1).ToLowerInvariant();
                 }
-                resolved.Add(new PickleStep(current, step.Text, step.Table, step.DocString));
+                resolved.Add(new PickleStep(current, step.Text, step.Table, step.DocString, step.DocStringMediaType));
             }
             return resolved;
         }
@@ -94,7 +94,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                     .Select(r => (IReadOnlyList<string>)r.Select(cell => Replace(cell, row)).ToList())
                     .ToList());
             var docString = step.DocString == null ? null : Replace(step.DocString, row);
-            return new PickleStep(step.Keyword, text, table, docString);
+            return new PickleStep(step.Keyword, text, table, docString, step.DocStringMediaType);
         }
 
         /// <summary>Replaces every &lt;col&gt; in <paramref name="text"/> with <c>row[col]</c>; a placeholder with no such column is left as literal text.</summary>
