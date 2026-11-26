@@ -17,3 +17,25 @@ vendored.
 - **Note:** The bundled file (`Editor/Tooling/FeatureBrowser/Icons/neovim-logo.png`)
   is a PNG rasterized from the original SVG for use as a small Editor UI icon. It
   is a derivative image, not the original file.
+
+---
+
+## Gherkin (`Plugins/Gherkin.dll`)
+
+- **Component:** Official Cucumber Gherkin parser, .NET build, v33.1.0
+- **Source:** https://github.com/cucumber/gherkin (`dotnet/` folder; NuGet package `Gherkin`)
+- **License:** MIT — https://github.com/cucumber/gherkin/blob/main/LICENSE
+- **Credit:** Copyright (c) 2017 Cucumber Ltd, Gaspar Nagy, Björn Rasmusson, Peter Sergeant,
+  and contributors
+- **Note:** Vendored unmodified per ADR 0002 ("vendor and fully use upstream libraries");
+  does Pickle's actual Gherkin parsing rather than a hand-rolled grammar.
+
+## Cucumber Expressions (`Plugins/CucumberExpressions.dll`)
+
+- **Component:** Official Cucumber Expressions compiler/matcher, .NET build, v20.1.0
+- **Source:** https://github.com/cucumber/cucumber-expressions (`dotnet/` folder; NuGet
+  package `Cucumber.CucumberExpressions`)
+- **License:** MIT — https://github.com/cucumber/cucumber-expressions/blob/main/LICENSE
+- **Credit:** Copyright (c) 2016 Cucumber Ltd and contributors
+- **Note:** Vendored unmodified per ADR 0002; does Pickle's Cucumber Expression compiling
+  and matching, including the official `CucumberExpressionGenerator` snippet generator.
