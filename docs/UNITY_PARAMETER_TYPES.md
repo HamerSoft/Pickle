@@ -14,11 +14,79 @@ syntax every project would agree on.
 
 ## Vector2
 
+Literal syntax: `(x, y)`, e.g. `(1, 2)` or `(-1.5, 2)` for a negative component.
+
+```csharp
+public static class UnityVectorParameterTypes
+{
+    [ParameterType("vector2", @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)")]
+    public static Vector2 ParseVector2(string raw)
+    {
+        var parts = raw.Trim('(', ')').Split(',');
+        return new Vector2(
+            float.Parse(parts[0], CultureInfo.InvariantCulture),
+            float.Parse(parts[1], CultureInfo.InvariantCulture));
+    }
+}
+```
+
 ## Vector3
+
+Literal syntax: `(x, y, z)`, e.g. `(1, 2, 3)` or `(-1.5, 2, 0)` for a negative component.
+
+```csharp
+public static class UnityVectorParameterTypes
+{
+    [ParameterType("vector3", @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)")]
+    public static Vector3 ParseVector3(string raw)
+    {
+        var parts = raw.Trim('(', ')').Split(',');
+        return new Vector3(
+            float.Parse(parts[0], CultureInfo.InvariantCulture),
+            float.Parse(parts[1], CultureInfo.InvariantCulture),
+            float.Parse(parts[2], CultureInfo.InvariantCulture));
+    }
+}
+```
 
 ## Vector2Int
 
+Literal syntax: `(x, y)`, with whole numbers only, e.g. `(1, 2)` or `(-1, 2)` for a negative
+component.
+
+```csharp
+public static class UnityVectorParameterTypes
+{
+    [ParameterType("vector2int", @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)")]
+    public static Vector2Int ParseVector2Int(string raw)
+    {
+        var parts = raw.Trim('(', ')').Split(',');
+        return new Vector2Int(
+            int.Parse(parts[0], CultureInfo.InvariantCulture),
+            int.Parse(parts[1], CultureInfo.InvariantCulture));
+    }
+}
+```
+
 ## Vector3Int
+
+Literal syntax: `(x, y, z)`, with whole numbers only, e.g. `(1, 2, 3)` or `(-1, 2, 0)` for a
+negative component.
+
+```csharp
+public static class UnityVectorParameterTypes
+{
+    [ParameterType("vector3int", @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*\)")]
+    public static Vector3Int ParseVector3Int(string raw)
+    {
+        var parts = raw.Trim('(', ')').Split(',');
+        return new Vector3Int(
+            int.Parse(parts[0], CultureInfo.InvariantCulture),
+            int.Parse(parts[1], CultureInfo.InvariantCulture),
+            int.Parse(parts[2], CultureInfo.InvariantCulture));
+    }
+}
+```
 
 ## Quaternion
 
@@ -28,6 +96,37 @@ syntax every project would agree on.
 
 ## Rect
 
+Literal syntax: `(x, y, width, height)` - a position plus a size, not two corner points, e.g.
+`(0, 0, 100, 50)`.
+
+```csharp
+[ParameterType("rect", @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)")]
+public static Rect ParseRect(string raw)
+{
+    var parts = raw.Trim('(', ')').Split(',');
+    return new Rect(
+        float.Parse(parts[0], CultureInfo.InvariantCulture),
+        float.Parse(parts[1], CultureInfo.InvariantCulture),
+        float.Parse(parts[2], CultureInfo.InvariantCulture),
+        float.Parse(parts[3], CultureInfo.InvariantCulture));
+}
+```
+
 ## RectInt
+
+Same shape as `Rect`, with whole numbers only: `(x, y, width, height)`, e.g. `(0, 0, 100, 50)`.
+
+```csharp
+[ParameterType("rectint", @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*\)")]
+public static RectInt ParseRectInt(string raw)
+{
+    var parts = raw.Trim('(', ')').Split(',');
+    return new RectInt(
+        int.Parse(parts[0], CultureInfo.InvariantCulture),
+        int.Parse(parts[1], CultureInfo.InvariantCulture),
+        int.Parse(parts[2], CultureInfo.InvariantCulture),
+        int.Parse(parts[3], CultureInfo.InvariantCulture));
+}
+```
 
 ## LayerMask
