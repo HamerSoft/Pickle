@@ -26,3 +26,14 @@ Found while comparing Pickle against Cucumber/Reqnroll (gap analysis, 2026-11-24
   avoid needing?
 - Does exception unwrapping/disposal behavior (the other half of what ADR 0004 guarantees) need
   separate verification for the `async`/`Awaitable` path, or does it fall out of the same bridge?
+
+## Decision
+
+Declined, 2026-11-26: not supporting `async Task`/`Awaitable` steps. A step or hook body runs on
+NUnit's test thread, not Unity's main thread; an `await` in that body resumes on whatever
+`SynchronizationContext` is captured, and a developer who doesn't understand that can easily end
+up blocking Unity's main thread, or deadlocking, without any indication from Pickle that something
+is wrong. `IEnumerator` steps don't have this hazard - they're pumped explicitly by
+`CoroutineRunner` on a thread Pickle controls. Keeping everything funneled through
+`CoroutineRunner` (ADR 0004) also avoids a second, harder-to-reason-about execution path. Authors
+with `async`/`await` game code should wrap the call in an `IEnumerator` step.
