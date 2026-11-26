@@ -49,7 +49,10 @@ Pickle's own, deliberately thin document model (`PickleDocumentModel.cs`):
 - `PickleFeature` — name, tags, flattened `Background` steps, and a flat `Scenarios` list.
   `Rule:` blocks are **not** a distinct type in this model: a Rule's own Background is prepended to
   each of its scenarios' steps (after the Feature's Background), and the Rule's tags are merged
-  onto each scenario, so the rest of the package never has to know Rules exist. A `.feature` file
+  onto each scenario, so the rest of the package never has to know Rules exist. A Rule's own
+  Background steps, though flattened in this way, are still tracked
+  (`PickleScenario.RuleBackgroundStepCount`) so Scenario Outline substitution can skip them,
+  matching the existing Feature-level Background exclusion. A `.feature` file
   with no `Feature:` block at all (empty, whitespace-only, or comments-only - legal per the
   Gherkin spec) maps to an empty `PickleFeature` and contributes zero tests, the same as a
   `Feature:` block with zero `Scenario:`s.

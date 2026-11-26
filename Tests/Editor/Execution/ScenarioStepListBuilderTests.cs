@@ -31,6 +31,38 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void Build_NeverSubstitutesPlaceholders_IntoRuleLevelBackgroundSteps()
+        {
+            var ruleBackgroundStep = Step("the board shows <amount>");
+            var ownStep = Step("the player has <amount> gold");
+            var rows = new List<IReadOnlyDictionary<string, string>> { new Dictionary<string, string> { ["amount"] = "5" } };
+            var scenario = new PickleScenario("Gold pickup", new[] { ruleBackgroundStep, ownStep },
+                Array.Empty<string>(), new PickleExamples(new[] { "amount" }, rows), ruleBackgroundStepCount: 1);
+
+            var cases = ScenarioStepListBuilder.Build(EmptyFeature, scenario);
+
+            Assert.AreEqual("the board shows <amount>", cases[0].Steps[0].Text, "the Rule Background step must stay literal");
+            Assert.AreEqual("the player has 5 gold", cases[0].Steps[1].Text, "the outline's own step must still substitute");
+        }
+
+        [Test]
+        public void Build_NeverSubstitutesPlaceholders_IntoEitherFeatureOrRuleLevelBackgroundSteps_WhenBothArePresent()
+        {
+            var feature = new PickleFeature("F", new[] { Step("feature bg shows <amount>") }, Array.Empty<PickleScenario>());
+            var ruleBackgroundStep = Step("rule bg shows <amount>");
+            var ownStep = Step("the player has <amount> gold");
+            var rows = new List<IReadOnlyDictionary<string, string>> { new Dictionary<string, string> { ["amount"] = "5" } };
+            var scenario = new PickleScenario("Gold pickup", new[] { ruleBackgroundStep, ownStep },
+                Array.Empty<string>(), new PickleExamples(new[] { "amount" }, rows), ruleBackgroundStepCount: 1);
+
+            var cases = ScenarioStepListBuilder.Build(feature, scenario);
+
+            Assert.AreEqual("feature bg shows <amount>", cases[0].Steps[0].Text);
+            Assert.AreEqual("rule bg shows <amount>", cases[0].Steps[1].Text);
+            Assert.AreEqual("the player has 5 gold", cases[0].Steps[2].Text);
+        }
+
+        [Test]
         public void Build_OneCasePerExamplesRow_WithSubstitutedPlaceholders()
         {
             var scenario = OutlineScenario("the player has <amount> gold", columns: new[] { "amount" },

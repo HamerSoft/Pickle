@@ -338,6 +338,26 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void BuildFrom_AnOutlineInsideARule_LeavesARuleLevelBackgroundPlaceholder_Literal()
+        {
+            var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
+                "Feature: Broken rule background placeholder\n" +
+                "  Rule: R\n" +
+                "    Background:\n      Given step <nope>\n" +
+                "    Scenario Outline: Outline\n      Given step one\n      Examples:\n        | v |\n        | 1 |\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+                var test = (TestMethod)suites.Single(s => s.Name == "Broken rule background placeholder").Tests.Single();
+
+                var enumerator = (IEnumerator)test.Method.MethodInfo.Invoke(null, test.parms.OriginalArguments);
+                var thrown = Assert.Throws<PickleMissingStepException>(() => { while (enumerator.MoveNext()) { } });
+                StringAssert.Contains("nope", thrown.Message);
+            }
+            finally { DeleteTempFeature(featurePath); }
+        }
+
+        [Test]
         public void BuildFrom_BuildsEveryExamplesBlock_AndAppliesABlocksTagsOnlyToItsOwnRows()
         {
             var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,

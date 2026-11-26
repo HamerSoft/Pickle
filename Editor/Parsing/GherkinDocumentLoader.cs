@@ -70,7 +70,7 @@ namespace HamerSoft.Pickle.Editor.Parsing
             var tags = ruleTags.Concat(scenario.Tags.Select(tag => tag.Name)).Distinct().ToList();
             var examples = MapExamples(scenario.Examples.ToList());
 
-            return new PickleScenario(scenario.Name, steps, tags, examples);
+            return new PickleScenario(scenario.Name, steps, tags, examples, ruleBackground.Count);
         }
 
         /// <summary>Concatenates every Examples block's rows (null when the scenario has none, i.e. is not an outline).</summary>

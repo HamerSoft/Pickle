@@ -45,7 +45,7 @@ namespace HamerSoft.Pickle.Editor.Execution
                 return new[] { new PickleScenarioCase(scenario.Name, steps, tags) };
             }
 
-            var backgroundCount = feature.Background.Count;
+            var backgroundCount = feature.Background.Count + scenario.RuleBackgroundStepCount;
             var cases = new List<PickleScenarioCase>();
             var usedNames = new HashSet<string>();
             for (var i = 0; i < scenario.Examples.Rows.Count; i++)
