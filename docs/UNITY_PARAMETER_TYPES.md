@@ -90,6 +90,23 @@ public static class UnityVectorParameterTypes
 
 ## Quaternion
 
+Raw `(x, y, z, w)` quaternion components aren't something a person hand-writes in a feature file,
+so this recipe's literal is **Euler-angle degrees**, not raw quaternion fields - the one
+deliberate departure from "same tuple shape as `Vector3`" on this page. Example literal:
+`(0, 90, 0)` for a 90-degree yaw.
+
+```csharp
+[ParameterType("quaternion", @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)")]
+public static Quaternion ParseQuaternion(string raw)
+{
+    var parts = raw.Trim('(', ')').Split(',');
+    return Quaternion.Euler(
+        float.Parse(parts[0], CultureInfo.InvariantCulture),
+        float.Parse(parts[1], CultureInfo.InvariantCulture),
+        float.Parse(parts[2], CultureInfo.InvariantCulture));
+}
+```
+
 ## Color
 
 ## Color32
