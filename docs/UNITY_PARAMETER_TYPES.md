@@ -5,10 +5,20 @@ A Unity project's step definitions commonly need Unity value types as typed step
 types has one literal syntax that's right for every project - `"(1, 2, 3)"` vs `"1,2,3"` for a
 `Vector3` is a project-specific call, so Pickle doesn't ship them as built-ins.
 
-Every recipe below is a plain `[ParameterType]` registration
-([ADR 0015](adr/0015-custom-parameter-types.md)) - copy the snippet into your own test assembly
-and adapt the literal syntax or converter to taste. These aren't Pickle built-ins; adding them as
-built-ins was considered and explicitly ruled out in
+**The easiest way to get all ten:** import the **Unity Parameter Types** sample from this
+package's Samples tab in Package Manager. It registers every type below once, via
+`ParameterTypes.Register<T>` ([ADR 0015](adr/0015-custom-parameter-types.md)) called from an
+`[InitializeOnLoadMethod]`, which Unity always runs before any test assembly's steps are
+discovered. Import it exactly once, anywhere in your project - unlike a `[GherkinSuite]` marker,
+which you still need one of per test assembly so Pickle knows to fan out *that* assembly's
+`.feature` files, this sample's registration applies process-wide, so it covers every test
+assembly in a multi-assembly project with no per-assembly setup. See
+[ADR 0036](adr/0036-unity-parameter-types-as-a-sample.md) for why.
+
+Each recipe below is also a plain `[ParameterType]` registration you can copy into your own test
+assembly instead, and adapt the literal syntax or converter to taste - useful if you only need
+one or two types, or want a different syntax than the sample ships with. These aren't Pickle
+built-ins either way; adding them as built-ins was considered and explicitly ruled out in
 [ADR 0021](adr/0021-anonymous-and-additional-numeric-parameter-types.md), since there's no single
 syntax every project would agree on.
 

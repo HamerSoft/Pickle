@@ -54,3 +54,4 @@ kind of record and don't belong here.
 | [0033](0033-preserve-and-bind-doc-string-media-type.md) | Preserve and bind a doc string's media type | Accepted |
 | [0034](0034-exclude-rule-level-background-from-outline-substitution.md) | Exclude Rule-level Background steps from Scenario Outline placeholder substitution | Accepted |
 | [0035](0035-unity-parameter-type-recipes.md) | Unity value-type Cucumber Expression parameter type recipes | Accepted |
+| [0036](0036-unity-parameter-types-as-a-sample.md) | Ship Unity parameter types as an importable sample, registered via ParameterTypes.Register<T> | Accepted |
