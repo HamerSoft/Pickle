@@ -109,7 +109,31 @@ public static Quaternion ParseQuaternion(string raw)
 
 ## Color
 
+Literal syntax: `#RRGGBB` (opaque) or `#RRGGBBAA` (with alpha), e.g. `#FF0000` or `#FF0000FF`.
+
+```csharp
+[ParameterType("color", @"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?")]
+public static Color ParseColor(string raw)
+{
+    ColorUtility.TryParseHtmlString(raw, out var color);
+    return color;
+}
+```
+
 ## Color32
+
+Same hex syntax as `Color`, converted via `Color` first - `Color` has an implicit conversion to
+`Color32`, so this method's body is identical to `ParseColor`'s apart from its declared return
+type.
+
+```csharp
+[ParameterType("color32", @"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?")]
+public static Color32 ParseColor32(string raw)
+{
+    ColorUtility.TryParseHtmlString(raw, out var color);
+    return color;
+}
+```
 
 ## Rect
 
