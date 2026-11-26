@@ -149,6 +149,31 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
         }
 
         [Test]
+        public void CompileStep_Vector3Parameter_CompilesAndCaptures()
+        {
+            var compiled = StepPatternCompiler.CompileStep("the player moves to {vector3}");
+            var match = compiled.Regex.Match("the player moves to (1, 2, 3)");
+            Assert.IsTrue(match.Success);
+            Assert.AreEqual("(1, 2, 3)", match.Groups[1].Value);
+        }
+
+        [Test]
+        public void TryGetConverter_Vector3_ConvertsPositiveAndNegativeComponents()
+        {
+            Assert.IsTrue(StepPatternCompiler.TryGetConverter("vector3", out var converter));
+            Assert.AreEqual(new UnityEngine.Vector3(1, 2, 3), converter("(1, 2, 3)"));
+            Assert.AreEqual(new UnityEngine.Vector3(-1.5f, 2f, 0f), converter("(-1.5, 2, 0)"));
+        }
+
+        [Test]
+        public void Register_Vector3_ThrowsTheBuiltInMessage()
+        {
+            var ex = Assert.Throws<PickleParameterTypeConflictException>(() =>
+                StepPatternCompiler.Register("vector3", @"\d+", raw => raw, new object()));
+            Assert.That(ex.Message, Does.Contain("built-in"));
+        }
+
+        [Test]
         public void CompileStep_AnonymousParameter_MatchesAnyText()
         {
             var compiled = StepPatternCompiler.CompileStep("I have {} things");

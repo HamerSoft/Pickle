@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using CucumberExpressions;
+using UnityEngine;
 #if UNITY_7000_0_OR_NEWER
 using Unity.Scripting.LifecycleManagement;
 #endif
@@ -143,12 +145,13 @@ namespace HamerSoft.Pickle.Editor.Parsing
         /// </summary>
         private sealed class BuiltInParameterType : IParameterType
         {
-            public BuiltInParameterType(string name, string[] regexStrings, Type parameterType, bool useForSnippets)
+            public BuiltInParameterType(string name, string[] regexStrings, Type parameterType, bool useForSnippets, Func<string, object> converter = null)
             {
                 Name = name;
                 RegexStrings = regexStrings;
                 ParameterType = parameterType;
                 UseForSnippets = useForSnippets;
+                Converter = converter;
             }
 
             public string[] RegexStrings { get; }
@@ -156,6 +159,10 @@ namespace HamerSoft.Pickle.Editor.Parsing
             public Type ParameterType { get; }
             public int Weight => 0;
             public bool UseForSnippets { get; }
+
+            /// <summary>Non-null only for a built-in whose conversion needs more than <see cref="System.Convert.ChangeType"/>
+            /// (e.g. a Unity value type) - null for every plain-primitive built-in, which converts via that fallback exactly as before.</summary>
+            public Func<string, object> Converter { get; }
         }
 
         /// <summary>
@@ -177,7 +184,17 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 new BuiltInParameterType(ParameterTypeConstants.DoubleParameterName, ParameterTypeConstants.FloatParameterRegexpsEn, typeof(double), useForSnippets: false),
                 new BuiltInParameterType("byte", ParameterTypeConstants.IntParameterRegexps, typeof(byte), useForSnippets: false),
                 new BuiltInParameterType("", new[] { ParameterTypeConstants.AnonymousParameterRegex }, typeof(object), useForSnippets: false),
+                new BuiltInParameterType("vector3", new[] { @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)" }, typeof(Vector3), useForSnippets: false, converter: ParseVector3),
             };
+
+            private static object ParseVector3(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return new Vector3(
+                    float.Parse(parts[0], CultureInfo.InvariantCulture),
+                    float.Parse(parts[1], CultureInfo.InvariantCulture),
+                    float.Parse(parts[2], CultureInfo.InvariantCulture));
+            }
 
             private readonly HashSet<string> _builtInNames = new HashSet<string>
             {
@@ -189,6 +206,7 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 ParameterTypeConstants.DoubleParameterName,
                 "byte",
                 "",
+                "vector3",
             };
 
             private readonly Dictionary<string, (string Pattern, Func<string, object> Converter, object Source, Type ReturnType, Assembly SourceAssembly)> _custom =
@@ -241,6 +259,13 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 if (_custom.TryGetValue(name, out var entry))
                 {
                     converter = entry.Converter;
+                    return true;
+                }
+
+                var builtIn = _parameterTypes.OfType<BuiltInParameterType>().FirstOrDefault(t => t.Name == name && t.Converter != null);
+                if (builtIn != null)
+                {
+                    converter = builtIn.Converter;
                     return true;
                 }
 
