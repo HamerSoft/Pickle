@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using HamerSoft.Pickle.Editor.Discovery;
@@ -161,6 +162,104 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         public void After() => Calls.Add(_context != null ? "resolved" : "null");
     }
 
+    /// <summary>Constructor-injects IStepContext, mirroring ContextRecordingHooks' existing precedent - step/hook
+    /// methods themselves take no DI parameters, only what the step text's own Cucumber Expression supplies.</summary>
+    class AttachingSteps
+    {
+        private readonly IStepContext _context;
+        public AttachingSteps(IStepContext context) => _context = context;
+
+        [Given(@"^a step that attaches a file$")]
+        public void AttachOnce() => _context.Attach(new byte[] { 1, 2 }, "image/png", "shot");
+
+        [Given(@"^a step that attaches twice$")]
+        public void AttachTwice()
+        {
+            _context.Attach(new byte[] { 1 }, "image/png");
+            _context.Attach(new byte[] { 2 }, "image/png");
+        }
+
+        [Given(@"^a step that attaches nothing$")]
+        public void AttachNothing() { }
+
+        [Given(@"^a step that attaches with no name$")]
+        public void AttachWithNoName() => _context.Attach(new byte[] { 4 }, "image/png");
+
+        [Given(@"^a step that attaches the byte (\d+) with no name$")]
+        public void AttachByteWithNoName(string value) => _context.Attach(new[] { byte.Parse(value) }, "image/png");
+    }
+
+    /// <summary>A [BeforeStep] hook that attaches, then fails - pins that the attachment still lands on that
+    /// step's own PickleStepResult, not dropped along with the step action it prevented.</summary>
+    class AttachingThenThrowingBeforeStepHook
+    {
+        private readonly IStepContext _context;
+        public AttachingThenThrowingBeforeStepHook(IStepContext context) => _context = context;
+        public void Before()
+        {
+            _context.Attach(new byte[] { 5 }, "image/png", "before-step");
+            throw new InvalidOperationException("before-step attach boom");
+        }
+    }
+
+    /// <summary>An [AfterStep] hook that attaches on the normal (passing) path.</summary>
+    class AttachingAfterStepHook
+    {
+        private readonly IStepContext _context;
+        public AttachingAfterStepHook(IStepContext context) => _context = context;
+        public void After() => _context.Attach(new byte[] { 6 }, "image/png", "after-step");
+    }
+
+    /// <summary>An [AfterFeature] hook that attaches a distinct byte on every call (no name), then fails - so two
+    /// different features' forced backstops each produce a recorded result with a distinguishable file.</summary>
+    class CountingAttachingThenThrowingAfterFeatureHook
+    {
+        public static byte Next;
+        private readonly IScenarioContext _context;
+        public CountingAttachingThenThrowingAfterFeatureHook(IScenarioContext context) => _context = context;
+        public void After()
+        {
+            _context.Attach(new[] { Next++ }, "image/png");
+            throw new InvalidOperationException("after boom");
+        }
+    }
+
+    /// <summary>Constructor-injects IScenarioContext and attaches only when the scenario failed, mirroring the
+    /// card's own "capture a screenshot only on failure" motivating case.</summary>
+    class ScreenshotOnFailureHook
+    {
+        private readonly IScenarioContext _context;
+        public ScreenshotOnFailureHook(IScenarioContext context) => _context = context;
+        public void After()
+        {
+            if (_context.Passed == false)
+                _context.Attach(new byte[] { 9 }, "image/png", "failure");
+        }
+    }
+
+    /// <summary>A step and an [AfterScenario] hook that both attach with no name, same media type - the
+    /// step/scenario scope-prefix collision case. Neither depends on the scenario failing.</summary>
+    class UnconditionalAttachingHook
+    {
+        private readonly IScenarioContext _context;
+        public UnconditionalAttachingHook(IScenarioContext context) => _context = context;
+        public void After() => _context.Attach(new byte[] { 3 }, "image/png");
+    }
+
+    /// <summary>An [AfterFeature] hook that attaches, then fails - used to pin that
+    /// RunAfterFeatureAndRecord's forced-backstop path threads its own PickleScenarioContext's
+    /// Attachments into the PickleScenarioResult it records, not just the normal Run path.</summary>
+    class AttachingThenThrowingAfterFeatureHook
+    {
+        private readonly IScenarioContext _context;
+        public AttachingThenThrowingAfterFeatureHook(IScenarioContext context) => _context = context;
+        public void After()
+        {
+            _context.Attach(new byte[] { 7 }, "image/png", "forced-attach");
+            throw new InvalidOperationException("after boom");
+        }
+    }
+
     [TestFixture]
     public class ScenarioRunnerTests
     {
@@ -231,9 +330,12 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             Assert.AreEqual(new[] { "four-start" }, RecordingSteps.Calls);
             var recorded = ReportAccumulator.Drain().Single();
             Assert.IsFalse(recorded.Passed);
-            Assert.AreEqual(1, recorded.Steps.Count);
+            Assert.AreEqual(2, recorded.Steps.Count);
             Assert.AreEqual("step four fails inside a nested coroutine", recorded.Steps[0].StepText);
             Assert.AreEqual("nested boom", recorded.Steps[0].FailureMessage);
+            Assert.AreEqual(PickleStepStatus.Failed, recorded.Steps[0].Status);
+            Assert.AreEqual("step one", recorded.Steps[1].StepText);
+            Assert.AreEqual(PickleStepStatus.Skipped, recorded.Steps[1].Status);
             Assert.IsFalse(recorded.Steps.Any(s => s.StepText == ScenarioRunner.ABANDONED_STEP_TEXT));
         }
 
@@ -1020,6 +1122,26 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void RunAfterFeatureAndRecord_WhenAHookAttachesAndFails_RecordsTheAttachmentOnTheForcedScenarioResult()
+        {
+            var feature = new PickleFeatureRun("F", GetType().Assembly);
+            feature.SetScheduledCount(2);
+            var hooks = new HookRegistry();
+            hooks.AddAfterFeature(typeof(AttachingThenThrowingAfterFeatureHook).GetMethod(nameof(AttachingThenThrowingAfterFeatureHook.After)));
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), "F",
+                Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+            ReportAccumulator.Drain();
+
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("Pickle: \\[AfterFeature\\].*failed for feature 'F'"));
+            LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("InvalidOperationException: after boom"));
+            ScenarioRunner.RunPendingAfterFeatures();
+
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.AreEqual("forced-attach", recorded.Attachments.Single().Name);
+        }
+
+        [Test]
         public void RunAfterFeatureAndRecord_BuildsAContainer_WithIStepContextRegisteredToo()
         {
             // I-A: the normal path (Run) registers IStepContext into the scenario's container before any hook
@@ -1146,6 +1268,229 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             LogAssert.Expect(LogType.Log, "[Pickle] Step: step three fails");
             LogAssert.Expect(LogType.Log, "[Pickle] Scenario finished: my scenario - Failed");
             LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void Run_AnUnboundStep_RecordsUndefinedNotFailed()
+        {
+            var hooks = new HookRegistry();
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("a step nobody defined") });
+            var container = new ScenarioContainer();
+            // Scan only RecordingSteps: a whole-assembly scan also picks up ColorParameterTypeSteps, whose {color}
+            // type is only registered by another fixture, and that invalid pattern would mask the missing step.
+            var registry = new StepRegistry();
+            registry.ScanType(typeof(RecordingSteps));
+            ReportAccumulator.Drain(); // clear any carry-over from a previous test
+
+            Assert.Throws<PickleMissingStepException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, container, hooks)));
+
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.AreEqual(PickleStepStatus.Undefined, recorded.Steps.Single().Status);
+        }
+
+        [Test]
+        public void Run_AStepThatThrows_StillRecordsFailedNotUndefined()
+        {
+            var hooks = new HookRegistry();
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step three fails") });
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            ReportAccumulator.Drain();
+
+            Assert.Throws<AssertionException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), hooks)));
+
+            var recorded = ReportAccumulator.Drain().Single();
+            Assert.AreEqual(PickleStepStatus.Failed, recorded.Steps.Single().Status);
+        }
+
+        [Test]
+        public void Run_AFailingStep_RecordsEveryRemainingStepAsSkipped()
+        {
+            RecordingSteps.Calls.Clear();
+            var hooks = new HookRegistry();
+            var scenarioCase = new PickleScenarioCase("t", new[]
+            {
+                Step("step three fails"), Step("step one"), Step("step one"),
+            });
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            ReportAccumulator.Drain();
+
+            Assert.Throws<AssertionException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), hooks)));
+
+            var steps = ReportAccumulator.Drain().Single().Steps;
+            Assert.AreEqual(3, steps.Count);
+            Assert.AreEqual(PickleStepStatus.Failed, steps[0].Status);
+            Assert.AreEqual(PickleStepStatus.Skipped, steps[1].Status);
+            Assert.AreEqual(PickleStepStatus.Skipped, steps[2].Status);
+            CollectionAssert.IsEmpty(RecordingSteps.Calls, "a Skipped step's own method must never run");
+        }
+
+        [Test]
+        public void Attach_OnAStep_RecordsThePickleAttachment_OnThatStepsOwnResult()
+        {
+            var hooks = new HookRegistry();
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(AttachingSteps).Assembly);
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("a step that attaches a file") });
+            ReportAccumulator.Drain();
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), hooks));
+
+            var attachment = ReportAccumulator.Drain().Single().Steps.Single().Attachments.Single();
+            Assert.AreEqual("shot", attachment.Name);
+            Assert.AreEqual("image/png", attachment.MediaType);
+            CollectionAssert.AreEqual(new byte[] { 1, 2 }, File.ReadAllBytes(attachment.Path));
+        }
+
+        [Test]
+        public void Attach_IsClearedBetweenSteps_ButTheFileCounterIsNot()
+        {
+            var hooks = new HookRegistry();
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(AttachingSteps).Assembly);
+            var scenarioCase = new PickleScenarioCase("t", new[]
+            {
+                Step("a step that attaches twice"), Step("a step that attaches nothing"),
+            });
+            ReportAccumulator.Drain();
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), hooks));
+
+            var steps = ReportAccumulator.Drain().Single().Steps;
+            Assert.AreEqual(2, steps[0].Attachments.Count);
+            CollectionAssert.IsEmpty(steps[1].Attachments, "a later step must not see an earlier step's attachments");
+            // The two files from step 0 must themselves be distinct (the per-scenario counter advanced, not reset).
+            Assert.AreNotEqual(steps[0].Attachments[0].Path, steps[0].Attachments[1].Path);
+        }
+
+        [Test]
+        public void Attach_OnIScenarioContext_FromAnAfterScenarioHook_RecordsOnTheScenarioResult()
+        {
+            var hooks = new HookRegistry();
+            hooks.AddAfterScenario(typeof(ScreenshotOnFailureHook).GetMethod(nameof(ScreenshotOnFailureHook.After)));
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step three fails") });
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(RecordingSteps).Assembly);
+            ReportAccumulator.Drain();
+
+            Assert.Throws<AssertionException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), hooks)));
+
+            var scenario = ReportAccumulator.Drain().Single();
+            Assert.AreEqual("failure", scenario.Attachments.Single().Name);
+        }
+
+        [Test]
+        public void Attach_FromAStepAndFromAnAfterScenarioHook_InTheSameScenario_DoNotCollide()
+        {
+            var hooks = new HookRegistry();
+            hooks.AddAfterScenario(typeof(UnconditionalAttachingHook).GetMethod(nameof(UnconditionalAttachingHook.After)));
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(AttachingSteps).Assembly);
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("a step that attaches with no name") });
+            ReportAccumulator.Drain();
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", registry, new ScenarioContainer(), hooks));
+
+            var scenario = ReportAccumulator.Drain().Single();
+            var stepAttachment = scenario.Steps.Single().Attachments.Single();
+            var scenarioAttachment = scenario.Attachments.Single();
+            Assert.AreNotEqual(stepAttachment.Path, scenarioAttachment.Path);
+            Assert.AreEqual(4, File.ReadAllBytes(stepAttachment.Path)[0]);
+            Assert.AreEqual(3, File.ReadAllBytes(scenarioAttachment.Path)[0]);
+        }
+
+        [Test]
+        public void Attach_TwoSameNamedScenariosInDifferentFeatures_DoNotOverwriteEachOthersFiles()
+        {
+            // Scenario names are only deduplicated within one feature's own suite, so two .feature files can each
+            // contain "Scenario: Happy path" - the attachment folder must be keyed on feature + scenario.
+            var hooks = new HookRegistry();
+            var registry = new StepRegistry();
+            registry.ScanAssembly(typeof(AttachingSteps).Assembly);
+            ReportAccumulator.Drain();
+
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("Happy path",
+                    new[] { Step("a step that attaches the byte 11 with no name") }),
+                "Feature A", registry, new ScenarioContainer(), hooks));
+            RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("Happy path",
+                    new[] { Step("a step that attaches the byte 22 with no name") }),
+                "Feature B", registry, new ScenarioContainer(), hooks));
+
+            var recorded = ReportAccumulator.Drain();
+            var first = recorded[0].Steps.Single().Attachments.Single();
+            var second = recorded[1].Steps.Single().Attachments.Single();
+            Assert.AreNotEqual(first.Path, second.Path);
+            CollectionAssert.AreEqual(new byte[] { 11 }, File.ReadAllBytes(first.Path), "the first feature's file must not be overwritten");
+            CollectionAssert.AreEqual(new byte[] { 22 }, File.ReadAllBytes(second.Path));
+        }
+
+        [Test]
+        public void RunAfterFeatureAndRecord_TwoFeaturesForcedBackstops_DoNotOverwriteEachOthersAttachments()
+        {
+            CountingAttachingThenThrowingAfterFeatureHook.Next = 31;
+            var hooks = new HookRegistry();
+            hooks.AddAfterFeature(typeof(CountingAttachingThenThrowingAfterFeatureHook)
+                .GetMethod(nameof(CountingAttachingThenThrowingAfterFeatureHook.After)));
+            foreach (var name in new[] { "FA", "FB" })
+            {
+                var feature = new PickleFeatureRun(name, GetType().Assembly);
+                feature.SetScheduledCount(2);
+                RunToEnd(ScenarioRunner.Run(new PickleScenarioCase("one", Array.Empty<PickleStep>()), name,
+                    Registry(), new ScenarioContainer(feature.FeatureContainer), hooks, feature));
+            }
+            ReportAccumulator.Drain();
+
+            for (var i = 0; i < 2; i++)
+            {
+                LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("Pickle: \\[AfterFeature\\].*failed for feature 'F[AB]'"));
+                LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("InvalidOperationException: after boom"));
+            }
+            ScenarioRunner.RunPendingAfterFeatures();
+
+            var attachments = ReportAccumulator.Drain().Select(r => r.Attachments.Single()).ToList();
+            Assert.AreEqual(2, attachments.Count);
+            Assert.AreNotEqual(attachments[0].Path, attachments[1].Path);
+            CollectionAssert.AreEquivalent(new byte[] { 31, 32 },
+                attachments.Select(a => File.ReadAllBytes(a.Path).Single()).ToArray(),
+                "each forced backstop's file must still hold its own bytes");
+        }
+
+        [Test]
+        public void Attach_FromABeforeStepHookThatThenFails_LandsOnThatStepsResult()
+        {
+            var hooks = new HookRegistry();
+            hooks.AddBeforeStep(typeof(AttachingThenThrowingBeforeStepHook).GetMethod(nameof(AttachingThenThrowingBeforeStepHook.Before)));
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") });
+            ReportAccumulator.Drain();
+
+            Assert.Throws<InvalidOperationException>(() =>
+                RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks)));
+
+            var step = ReportAccumulator.Drain().Single().Steps.Single();
+            Assert.AreEqual(PickleStepStatus.Failed, step.Status);
+            Assert.AreEqual("before-step", step.Attachments.Single().Name);
+        }
+
+        [Test]
+        public void Attach_FromAnAfterStepHook_OnAPassingStep_LandsOnThatStepsResult()
+        {
+            // The PickleStepResult is constructed before [AfterStep] hooks run; this pins that it holds the same
+            // Attachments list those hooks still add to, so their attachments are not lost.
+            var hooks = new HookRegistry();
+            hooks.AddAfterStep(typeof(AttachingAfterStepHook).GetMethod(nameof(AttachingAfterStepHook.After)));
+            var scenarioCase = new PickleScenarioCase("t", new[] { Step("step one") });
+            ReportAccumulator.Drain();
+
+            RunToEnd(ScenarioRunner.Run(scenarioCase, "F", Registry(), new ScenarioContainer(), hooks));
+
+            var step = ReportAccumulator.Drain().Single().Steps.Single();
+            Assert.AreEqual(PickleStepStatus.Passed, step.Status);
+            Assert.AreEqual("after-step", step.Attachments.Single().Name);
         }
     }
 }

@@ -27,7 +27,11 @@ Runner tree next to your regular tests.
 - **Cucumber Expressions or raw regex**, your choice, per step pattern.
 - **Scenario Outlines**, `Background:`, `Rule:`, data tables, and doc-strings are all supported.
 - **A plain-text report** (`<project>/Logs/pickle-report.txt`) is written alongside Unity's own
-  editor log on every run.
+  editor log on every run, plus a self-contained HTML report (`pickle-report.html`) and a Cucumber
+  Messages-style NDJSON stream (`pickle-report.ndjson`), with per-step Passed/Failed/Skipped/Undefined
+  statuses and any screenshots or files attached via `IStepContext`/`IScenarioContext.Attach`.
+- **A dry-run mode** (`Tools/HamerSoft/Pickle/Dry Run`, or `PickleDryRun.RunAll()` from CI) checks
+  every step has a matching definition without running anything.
 
 ## Requirements
 
