@@ -116,8 +116,9 @@ ADR 0020). See ADR 0015, ADR 0021.
   `ArgumentExtractor` (see ADR 0022). Column/key text matches a property by name —
   case/underscore/space-insensitive, or `[TableColumn]` override — and a cell reuses a registered
   custom parameter-type converter when exactly one such converter, registered from `T`'s own
-  assembly, returns the property's type; otherwise `ValueCoercion` (enum/`Nullable<T>`/`Guid`-aware,
-  see ADR 0020), identically to `ArgumentExtractor`. See ADR 0018.
+  assembly, returns the property's type, else a built-in Unity-type converter with that same
+  return type (ADR 0037, not assembly-scoped); otherwise `ValueCoercion` (enum/`Nullable<T>`/
+  `Guid`-aware, see ADR 0020), identically to `ArgumentExtractor`. See ADR 0018.
 - **`ValueCoercion`** is the shared no-custom-converter fallback used by both
   `ArgumentExtractor.Convert` and `DataTableConverter.AssignCell`: `Nullable<T>` (empty text ->
   `null`, else convert against the underlying type), `enum` (case-insensitive match, with a

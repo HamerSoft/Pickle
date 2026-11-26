@@ -1,6 +1,6 @@
 # 0037. Unity value types are true built-in Cucumber Expression parameter types
 
-**Status:** Accepted
+**Status:** Accepted; supersedes [0036](0036-unity-parameter-types-as-a-sample.md); partially supersedes [0021](0021-anonymous-and-additional-numeric-parameter-types.md) and [0035](0035-unity-parameter-type-recipes.md)
 **Date:** 2026-11-26
 
 ## Context
@@ -67,6 +67,15 @@ real conversion behavior, unlike ADR 0035/0036's documentation-only changes.
   different literal syntax for one of these types must use a different name of its own (e.g.
   `{myvector3}`) via the existing custom-registration mechanism (ADR 0015) - it can no longer use
   the reserved name for anything else.
+- **Breaking for an existing consumer who already used one of these ten names.** A project with
+  its own `[ParameterType("color", ...)]` (the ADR 0015 motivating example itself did exactly
+  this) or a `ParameterTypes.Register<T>("vector3", ...)` call now gets a loud failure instead of
+  its previous behavior: the attribute path is recorded as an invalid definition and logged via
+  `Debug.LogError` at scan time (not thrown, per ADR 0015's isolation principle), while the
+  direct-call path throws `PickleParameterTypeConflictException` immediately, including from an
+  `[InitializeOnLoadMethod]` on every Editor domain load. Either way, the fix is to rename the
+  project's own registration to a different name (e.g. `{swatch}` instead of `{color}`, exactly
+  the rename this change made to Pickle's own `GherkinSuiteAttributeTests` fixture).
 - `Samples~/UnityParameterTypes` no longer exists; nothing references it.
 - ADR 0021 and ADR 0035's built-in-name reasoning and syntax-choice reasoning both still stand -
   only their shared "these can't be built-ins" conclusion is superseded here. ADR 0036's entire

@@ -1,6 +1,6 @@
 # 0035. Unity value-type Cucumber Expression parameter type recipes
 
-**Status:** Accepted
+**Status:** Partially superseded by [0037](0037-unity-value-types-as-built-in-parameter-types.md) (only the "not a built-in" decision; the type list and syntax choices this ADR records are unchanged and still Accepted)
 **Date:** 2026-11-26
 
 ## Context

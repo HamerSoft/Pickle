@@ -8,6 +8,14 @@ literal syntax isn't as self-evident - this page is the reference for what each 
 accepts and why. See [ADR 0037](adr/0037-unity-value-types-as-built-in-parameter-types.md) for
 the decision.
 
+**Migrating:** these ten names are now reserved, the same way `int`/`float`/`long`/... already
+were - a project with its own `[ParameterType("color", ...)]` or
+`ParameterTypes.Register<T>("vector3", ...)` under one of these ten names needs to rename it to
+something else (e.g. `{swatch}` instead of `{color}`). The attribute path logs the conflict via
+`Debug.LogError` rather than aborting the scan; the direct-call path throws
+`PickleParameterTypeConflictException` immediately, including from an `[InitializeOnLoadMethod]`
+on every Editor domain load.
+
 ## Vector2
 
 Literal syntax: `(x, y)`, e.g. `(1, 2)` or `(-1.5, 2)` for a negative component.
@@ -54,4 +62,5 @@ Same shape as `Rect`, with whole numbers only: `(x, y, width, height)`, e.g. `(0
 
 Literal syntax: a quoted, comma-separated layer-name list, e.g. `"Player"` or `"Player, Enemy"`.
 This resolves to the bitwise OR of every named layer's bits, so `"Player, Enemy"` sets both
-layers' bits, not just the first name's.
+layers' bits, not just the first name's. A name that isn't a defined layer throws, rather than
+silently resolving to an empty mask.

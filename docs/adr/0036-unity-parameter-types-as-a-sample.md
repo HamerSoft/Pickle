@@ -1,6 +1,6 @@
 # 0036. Ship Unity parameter types as an importable sample, registered via `ParameterTypes.Register<T>`
 
-**Status:** Accepted
+**Status:** Superseded by [0037](0037-unity-value-types-as-built-in-parameter-types.md) (this ADR's entire premise - that these types stay opt-in via a sample - no longer holds; the sample it describes has been deleted)
 **Date:** 2026-11-26
 
 ## Context

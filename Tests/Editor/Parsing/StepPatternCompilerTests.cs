@@ -167,6 +167,28 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
             Assert.AreEqual("(1, 2, 3)", match.Groups[1].Value);
         }
 
+        [TestCase("vector2", "(-1.5, 2)")]
+        [TestCase("vector3", "(-1.5, 2, 0)")]
+        [TestCase("vector2int", "(-1, 2)")]
+        [TestCase("vector3int", "(-1, 2, 0)")]
+        [TestCase("quaternion", "(-90, 45, 0)")]
+        [TestCase("color", "#FF0000")]
+        [TestCase("color32", "#FF0000FF")]
+        [TestCase("rect", "(-10, -20, 100, 50)")]
+        [TestCase("rectint", "(-10, -20, 100, 50)")]
+        [TestCase("layermask", "\"Default, UI\"")]
+        public void CompileStep_EachUnityBuiltIn_CapturesExactlyOneGroupForItsOwnLiteral(string typeName, string literal)
+        {
+            // Every one of these regexes has inner capturing parens (one per tuple component, or none for
+            // color/layermask) - the vendored CucumberExpression compiler must rewrite the inner ones to
+            // non-capturing groups, or this single placeholder would report more than one captured value.
+            var compiled = StepPatternCompiler.CompileStep($"the value is {{{typeName}}}");
+            var match = compiled.Regex.Match($"the value is {literal}");
+            Assert.IsTrue(match.Success, $"expected '{literal}' to match {{{typeName}}}");
+            Assert.AreEqual(2, match.Groups.Count, $"expected exactly one capturing group for {{{typeName}}}");
+            Assert.AreEqual(literal, match.Groups[1].Value);
+        }
+
         [Test]
         public void TryGetConverter_Vector3_ConvertsPositiveAndNegativeComponents()
         {
@@ -253,6 +275,13 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
             Assert.AreEqual(LayerMask.GetMask("Default", "UI"), combined.value);
             Assert.AreNotEqual(0, defaultOnly.value);
             Assert.AreNotEqual(defaultOnly.value, combined.value);
+        }
+
+        [Test]
+        public void TryGetConverter_LayerMask_UnknownNameThrows()
+        {
+            Assert.IsTrue(StepPatternCompiler.TryGetConverter("layermask", out var converter));
+            Assert.Throws<ArgumentException>(() => converter("\"NotARealLayer\""));
         }
 
         [Test]

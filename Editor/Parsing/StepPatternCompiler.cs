@@ -274,6 +274,11 @@ namespace HamerSoft.Pickle.Editor.Parsing
             private static object ParseLayerMask(string raw)
             {
                 var names = raw.Trim('"').Split(',').Select(n => n.Trim()).ToArray();
+                foreach (var name in names)
+                {
+                    if (LayerMask.NameToLayer(name) < 0)
+                        throw new ArgumentException($"'{name}' is not a defined layer name.");
+                }
                 return (LayerMask)LayerMask.GetMask(names);
             }
 
@@ -366,19 +371,28 @@ namespace HamerSoft.Pickle.Editor.Parsing
             public bool TryGetConverterForType(Type target, Assembly scopeAssembly, out Func<string, object> converter)
             {
                 var matches = _custom.Where(kv => kv.Value.ReturnType == target && kv.Value.SourceAssembly == scopeAssembly).ToList();
-                if (matches.Count == 0)
-                {
-                    converter = null;
-                    return false;
-                }
                 if (matches.Count == 1)
                 {
                     converter = matches[0].Value.Converter;
                     return true;
                 }
+                if (matches.Count > 1)
+                {
+                    throw new PickleParameterTypeConflictException(
+                        $"Multiple custom parameter types registered from assembly '{scopeAssembly.GetName().Name}' return '{target.Name}': {string.Join(", ", matches.Select(m => m.Key))}.");
+                }
 
-                throw new PickleParameterTypeConflictException(
-                    $"Multiple custom parameter types registered from assembly '{scopeAssembly.GetName().Name}' return '{target.Name}': {string.Join(", ", matches.Select(m => m.Key))}.");
+                // No custom (per-assembly) registration claims this type - fall back to a built-in whose own
+                // ParameterType matches, e.g. Vector3 for {vector3} (ADR 0037). Built-ins aren't assembly-scoped.
+                var builtIn = _parameterTypes.OfType<BuiltInParameterType>().FirstOrDefault(t => t.ParameterType == target && t.Converter != null);
+                if (builtIn != null)
+                {
+                    converter = builtIn.Converter;
+                    return true;
+                }
+
+                converter = null;
+                return false;
             }
 
             public void Unregister(string name)
