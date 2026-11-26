@@ -39,7 +39,7 @@ kind of record and don't belong here.
 | [0018](0018-data-table-conversion.md) | Support converting a step's data table to a typed object or list | Partially superseded by [0022](0022-automatic-data-table-binding.md) |
 | [0019](0019-leave-unmatched-scenario-outline-placeholders-literal.md) | Leave unmatched Scenario Outline placeholders as literal text | Partially superseded by [0034](0034-exclude-rule-level-background-from-outline-substitution.md) |
 | [0020](0020-auto-convert-enum-nullable-and-guid-arguments.md) | Auto-convert enum, Nullable<T>, and Guid step/table arguments | Accepted |
-| [0021](0021-anonymous-and-additional-numeric-parameter-types.md) | Add the anonymous ({}) and long/double/byte built-in parameter types | Accepted |
+| [0021](0021-anonymous-and-additional-numeric-parameter-types.md) | Add the anonymous ({}) and long/double/byte built-in parameter types | Partially superseded by [0037](0037-unity-value-types-as-built-in-parameter-types.md) |
 | [0022](0022-automatic-data-table-binding.md) | Automatically bind a step's data table to a typed trailing parameter | Accepted |
 | [0023](0023-data-table-diff-and-assertion-helpers.md) | Data table diff and assertion helpers | Accepted |
 | [0024](0024-hook-ordering.md) | Order every hook attribute, ascending within its own tier | Accepted |
@@ -53,5 +53,6 @@ kind of record and don't belong here.
 | [0032](0032-feature-less-files-are-valid-input.md) | Feature-less feature files are valid input, not a parse error | Accepted |
 | [0033](0033-preserve-and-bind-doc-string-media-type.md) | Preserve and bind a doc string's media type | Accepted |
 | [0034](0034-exclude-rule-level-background-from-outline-substitution.md) | Exclude Rule-level Background steps from Scenario Outline placeholder substitution | Accepted |
-| [0035](0035-unity-parameter-type-recipes.md) | Unity value-type Cucumber Expression parameter type recipes | Accepted |
-| [0036](0036-unity-parameter-types-as-a-sample.md) | Ship Unity parameter types as an importable sample, registered via ParameterTypes.Register<T> | Accepted |
+| [0035](0035-unity-parameter-type-recipes.md) | Unity value-type Cucumber Expression parameter type recipes | Partially superseded by [0037](0037-unity-value-types-as-built-in-parameter-types.md) |
+| [0036](0036-unity-parameter-types-as-a-sample.md) | Ship Unity parameter types as an importable sample, registered via ParameterTypes.Register<T> | Superseded by [0037](0037-unity-value-types-as-built-in-parameter-types.md) |
+| [0037](0037-unity-value-types-as-built-in-parameter-types.md) | Unity value types are true built-in Cucumber Expression parameter types | Accepted |

@@ -127,6 +127,12 @@ ADR 0020). See ADR 0015, ADR 0021.
   resolves to `object`), `{long}`, `{double}`, and `{byte}` — registered alongside `{int}`/
   `{float}`/`{word}`/`{string}` in `StepPatternCompiler`'s `BuiltInParameterTypeRegistry`, all
   excluded from missing-step snippet generation (`UseForSnippets: false`). See ADR 0021.
+- Ten Unity value-type built-ins — `{vector2}`, `{vector3}`, `{vector2int}`, `{vector3int}`,
+  `{quaternion}`, `{color}`, `{color32}`, `{rect}`, `{rectint}`, `{layermask}` — the first
+  built-ins that can't convert via `Convert.ChangeType`, so `BuiltInParameterType` gained an
+  optional `Converter` that `TryGetConverter` now also checks, alongside the pre-existing
+  `_custom` lookup used by registered (non-built-in) types. All excluded from missing-step
+  snippet generation. See ADR 0037 (see also `docs/UNITY_PARAMETER_TYPES.md`).
 - **`DataTableAssert`** provides `AssertEquals`/`AssertEquals<T>` extension methods on
   `PickleDataTable` for asserting an expected table against an actual table or typed
   `IEnumerable<T>` result, throwing `PickleDataTableAssertionException` with a Cucumber-style,
