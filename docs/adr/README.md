@@ -37,7 +37,7 @@ kind of record and don't belong here.
 | [0016](0016-step-level-hooks.md) | BeforeStep/AfterStep hooks | Accepted |
 | [0017](0017-feature-scoped-hooks.md) | Feature-scoped hooks and a feature-level DI tier | Accepted |
 | [0018](0018-data-table-conversion.md) | Support converting a step's data table to a typed object or list | Partially superseded by [0022](0022-automatic-data-table-binding.md) |
-| [0019](0019-leave-unmatched-scenario-outline-placeholders-literal.md) | Leave unmatched Scenario Outline placeholders as literal text | Accepted |
+| [0019](0019-leave-unmatched-scenario-outline-placeholders-literal.md) | Leave unmatched Scenario Outline placeholders as literal text | Partially superseded by [0034](0034-exclude-rule-level-background-from-outline-substitution.md) |
 | [0020](0020-auto-convert-enum-nullable-and-guid-arguments.md) | Auto-convert enum, Nullable<T>, and Guid step/table arguments | Accepted |
 | [0021](0021-anonymous-and-additional-numeric-parameter-types.md) | Add the anonymous ({}) and long/double/byte built-in parameter types | Accepted |
 | [0022](0022-automatic-data-table-binding.md) | Automatically bind a step's data table to a typed trailing parameter | Accepted |
@@ -50,3 +50,6 @@ kind of record and don't belong here.
 | [0029](0029-attachments.md) | Attach files and screenshots to a step or scenario | Accepted |
 | [0030](0030-dry-run-mode.md) | Dry-run mode: check step bindings without executing scenarios | Accepted |
 | [0031](0031-report-formats.md) | HTML and Cucumber Messages (NDJSON) report formats | Accepted |
+| [0032](0032-feature-less-files-are-valid-input.md) | Feature-less feature files are valid input, not a parse error | Accepted |
+| [0033](0033-preserve-and-bind-doc-string-media-type.md) | Preserve and bind a doc string's media type | Accepted |
+| [0034](0034-exclude-rule-level-background-from-outline-substitution.md) | Exclude Rule-level Background steps from Scenario Outline placeholder substitution | Accepted |
