@@ -1,6 +1,6 @@
 # 0019. Leave unmatched Scenario Outline placeholders as literal text
 
-**Status:** Accepted
+**Status:** Partially superseded by [0034](0034-exclude-rule-level-background-from-outline-substitution.md) (the Rule-level Background clause only; everything else is unchanged and still Accepted)
 **Date:** 2026-11-24
 
 ## Context

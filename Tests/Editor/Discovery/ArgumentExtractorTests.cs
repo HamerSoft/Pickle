@@ -57,6 +57,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         {
             public void GivenGold(int amount) { }
             public void GivenTable(string name, PickleDataTable table) { }
+            public void GivenRichDocString(string name, PickleDocString doc) { }
             public void GivenOneArg(int a) { }
             public void GivenDocString(string name, string docString) { }
             public void GivenNoArgs() { }
@@ -120,6 +121,26 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             var binding = MakeBinding(@"a note named (.*)", nameof(FakeSteps.GivenDocString));
             var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "a note named memo", null, "line one\nline two"));
             Assert.AreEqual("line two", ((string)args[1]).Split('\n')[1]);
+        }
+
+        [Test]
+        public void Extract_AppendsPickleDocString_WhenStepHasOneAndMethodExpectsPickleDocString()
+        {
+            var binding = MakeBinding(@"a payload named (.*)", nameof(FakeSteps.GivenRichDocString));
+            var args = ArgumentExtractor.Extract(binding,
+                new PickleStep("Given", "a payload named cfg", null, "{\"a\":1}", "json"));
+            var doc = (PickleDocString)args[1];
+            Assert.AreEqual("{\"a\":1}", doc.Content);
+            Assert.AreEqual("json", doc.MediaType);
+        }
+
+        [Test]
+        public void Extract_ThrowsPickleStepArgumentMismatchException_WhenMethodExpectsPickleDocStringButStepHasNone()
+        {
+            var binding = MakeBinding(@"a payload named (.*)", nameof(FakeSteps.GivenRichDocString));
+            var ex = Assert.Throws<PickleStepArgumentMismatchException>(() =>
+                ArgumentExtractor.Extract(binding, new PickleStep("Given", "a payload named cfg", null, null)));
+            StringAssert.Contains("the method expects a doc string but the step has none", ex.Message);
         }
 
         [Test]

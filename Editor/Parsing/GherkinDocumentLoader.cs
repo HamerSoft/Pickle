@@ -19,7 +19,9 @@ namespace HamerSoft.Pickle.Editor.Parsing
             try
             {
                 var document = new Parser().Parse(absoluteFilePath);
-                return MapFeature(document.Feature);
+                return document.Feature == null
+                    ? new PickleFeature(null, new List<PickleStep>(), new List<PickleScenario>())
+                    : MapFeature(document.Feature);
             }
             catch (Exception ex)
             {
@@ -68,7 +70,7 @@ namespace HamerSoft.Pickle.Editor.Parsing
             var tags = ruleTags.Concat(scenario.Tags.Select(tag => tag.Name)).Distinct().ToList();
             var examples = MapExamples(scenario.Examples.ToList());
 
-            return new PickleScenario(scenario.Name, steps, tags, examples);
+            return new PickleScenario(scenario.Name, steps, tags, examples, ruleBackground.Count);
         }
 
         /// <summary>Concatenates every Examples block's rows (null when the scenario has none, i.e. is not an outline).</summary>
@@ -117,6 +119,7 @@ namespace HamerSoft.Pickle.Editor.Parsing
         {
             PickleDataTable table = null;
             string docString = null;
+            string docStringMediaType = null;
 
             switch (step.Argument)
             {
@@ -125,10 +128,11 @@ namespace HamerSoft.Pickle.Editor.Parsing
                     break;
                 case DocString docStringArgument:
                     docString = docStringArgument.Content;
+                    docStringMediaType = docStringArgument.ContentType;
                     break;
             }
 
-            return new PickleStep(step.Keyword, step.Text, table, docString);
+            return new PickleStep(step.Keyword, step.Text, table, docString, docStringMediaType);
         }
 
         private static PickleDataTable MapDataTable(DataTable dataTable)

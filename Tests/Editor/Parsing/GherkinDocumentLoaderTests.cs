@@ -46,6 +46,55 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
             CollectionAssert.DoesNotContain(feature.Scenarios[0].Tags.ToArray(), "@ruletag");
         }
 
+        [TestCase("")]
+        [TestCase("   \n\n  ")]
+        [TestCase("# just a comment\n# another one\n")]
+        public void Load_ReturnsAnEmptyFeature_ForAFeatureLessFile(string content)
+        {
+            var feature = LoadText(content);
+            Assert.IsNull(feature.Name);
+            Assert.AreEqual(0, feature.Background.Count);
+            Assert.AreEqual(0, feature.Scenarios.Count);
+            Assert.AreEqual(0, feature.Tags.Count);
+        }
+
+        [Test]
+        public void Load_PreservesADocStringsMediaType()
+        {
+            var feature = LoadText(
+                "Feature: F\n  Scenario: S\n    Given a step\n      \"\"\"json\n      {\"a\":1}\n      \"\"\"\n");
+            Assert.AreEqual("json", feature.Scenarios[0].Steps[0].DocStringMediaType);
+        }
+
+        [Test]
+        public void Load_DocStringMediaType_IsNull_WhenNoneIsWritten()
+        {
+            var feature = LoadText(
+                "Feature: F\n  Scenario: S\n    Given a step\n      \"\"\"\n      plain\n      \"\"\"\n");
+            Assert.IsNull(feature.Scenarios[0].Steps[0].DocStringMediaType);
+        }
+
+        [Test]
+        public void Load_SetsRuleBackgroundStepCount_ForAScenarioInsideARule_AndZeroOutsideOne()
+        {
+            var feature = LoadText(
+                "Feature: Rules\n" +
+                "  Scenario: Top level\n    Given top step\n" +
+                "  Rule: Some rule\n" +
+                "    Background:\n      Given rule background one\n      Given rule background two\n" +
+                "    Scenario: Inside rule\n      Given rule step\n");
+
+            Assert.AreEqual(0, feature.Scenarios[0].RuleBackgroundStepCount, "top-level scenario has no Rule Background");
+            Assert.AreEqual(2, feature.Scenarios[1].RuleBackgroundStepCount);
+        }
+
+        [Test]
+        public void Load_RuleBackgroundStepCount_IsZero_ForAnOrdinaryTopLevelScenario()
+        {
+            var feature = LoadText("Feature: F\n  Scenario: S\n    Given a step\n");
+            Assert.AreEqual(0, feature.Scenarios[0].RuleBackgroundStepCount);
+        }
+
         [Test]
         public void Load_ConcatenatesTheRowsOfEveryExamplesBlock()
         {

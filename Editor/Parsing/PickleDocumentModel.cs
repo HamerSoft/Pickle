@@ -37,12 +37,20 @@ namespace HamerSoft.Pickle.Editor.Parsing
         /// <summary>Null for a plain Scenario; set for a Scenario Outline's Examples table.</summary>
         public PickleExamples Examples { get; }
 
-        public PickleScenario(string name, IReadOnlyList<PickleStep> steps, IReadOnlyList<string> tags, PickleExamples examples)
+        /// <summary>
+        /// How many of <see cref="Steps"/>'s leading entries are a Rule's own Background (flattened in here by
+        /// <see cref="GherkinDocumentLoader"/> per ADR 0006). Zero for a scenario not nested in a Rule.
+        /// </summary>
+        public int RuleBackgroundStepCount { get; }
+
+        public PickleScenario(string name, IReadOnlyList<PickleStep> steps, IReadOnlyList<string> tags,
+            PickleExamples examples, int ruleBackgroundStepCount = 0)
         {
             Name = name;
             Steps = steps;
             Tags = tags;
             Examples = examples;
+            RuleBackgroundStepCount = ruleBackgroundStepCount;
         }
     }
 
@@ -89,12 +97,29 @@ namespace HamerSoft.Pickle.Editor.Parsing
         /// <summary>Null when the step carries no doc string argument.</summary>
         public string DocString { get; }
 
-        public PickleStep(string keyword, string text, PickleDataTable table, string docString)
+        /// <summary>The doc string's media type (e.g. "json"), or null when none was written.</summary>
+        public string DocStringMediaType { get; }
+
+        public PickleStep(string keyword, string text, PickleDataTable table, string docString, string docStringMediaType = null)
         {
             Keyword = keyword;
             Text = text;
             Table = table;
             DocString = docString;
+            DocStringMediaType = docStringMediaType;
+        }
+    }
+
+    /// <summary>A doc string argument's content plus its media type - the trailing-parameter type a step binds when it needs both.</summary>
+    public sealed class PickleDocString
+    {
+        public string Content { get; }
+        public string MediaType { get; }
+
+        public PickleDocString(string content, string mediaType)
+        {
+            Content = content;
+            MediaType = mediaType;
         }
     }
 
