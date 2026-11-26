@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using CucumberExpressions;
+using UnityEngine;
 #if UNITY_7000_0_OR_NEWER
 using Unity.Scripting.LifecycleManagement;
 #endif
@@ -143,12 +145,13 @@ namespace HamerSoft.Pickle.Editor.Parsing
         /// </summary>
         private sealed class BuiltInParameterType : IParameterType
         {
-            public BuiltInParameterType(string name, string[] regexStrings, Type parameterType, bool useForSnippets)
+            public BuiltInParameterType(string name, string[] regexStrings, Type parameterType, bool useForSnippets, Func<string, object> converter = null)
             {
                 Name = name;
                 RegexStrings = regexStrings;
                 ParameterType = parameterType;
                 UseForSnippets = useForSnippets;
+                Converter = converter;
             }
 
             public string[] RegexStrings { get; }
@@ -156,6 +159,10 @@ namespace HamerSoft.Pickle.Editor.Parsing
             public Type ParameterType { get; }
             public int Weight => 0;
             public bool UseForSnippets { get; }
+
+            /// <summary>Non-null only for a built-in whose conversion needs more than <see cref="System.Convert.ChangeType"/>
+            /// (e.g. a Unity value type) - null for every plain-primitive built-in, which converts via that fallback exactly as before.</summary>
+            public Func<string, object> Converter { get; }
         }
 
         /// <summary>
@@ -177,7 +184,103 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 new BuiltInParameterType(ParameterTypeConstants.DoubleParameterName, ParameterTypeConstants.FloatParameterRegexpsEn, typeof(double), useForSnippets: false),
                 new BuiltInParameterType("byte", ParameterTypeConstants.IntParameterRegexps, typeof(byte), useForSnippets: false),
                 new BuiltInParameterType("", new[] { ParameterTypeConstants.AnonymousParameterRegex }, typeof(object), useForSnippets: false),
+                new BuiltInParameterType("vector3", new[] { @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)" }, typeof(Vector3), useForSnippets: false, converter: ParseVector3),
+                new BuiltInParameterType("vector2", new[] { @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)" }, typeof(Vector2), useForSnippets: false, converter: ParseVector2),
+                new BuiltInParameterType("vector2int", new[] { @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)" }, typeof(Vector2Int), useForSnippets: false, converter: ParseVector2Int),
+                new BuiltInParameterType("vector3int", new[] { @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*\)" }, typeof(Vector3Int), useForSnippets: false, converter: ParseVector3Int),
+                new BuiltInParameterType("quaternion", new[] { @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)" }, typeof(Quaternion), useForSnippets: false, converter: ParseQuaternion),
+                new BuiltInParameterType("color", new[] { @"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?" }, typeof(Color), useForSnippets: false, converter: ParseColor),
+                new BuiltInParameterType("color32", new[] { @"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?" }, typeof(Color32), useForSnippets: false, converter: ParseColor32),
+                new BuiltInParameterType("rect", new[] { @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)" }, typeof(Rect), useForSnippets: false, converter: ParseRect),
+                new BuiltInParameterType("rectint", new[] { @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*\)" }, typeof(RectInt), useForSnippets: false, converter: ParseRectInt),
+                new BuiltInParameterType("layermask", new[] { "\"[A-Za-z0-9_ ]+(?:,[A-Za-z0-9_ ]+)*\"" }, typeof(LayerMask), useForSnippets: false, converter: ParseLayerMask),
             };
+
+            private static object ParseVector3(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return new Vector3(
+                    float.Parse(parts[0], CultureInfo.InvariantCulture),
+                    float.Parse(parts[1], CultureInfo.InvariantCulture),
+                    float.Parse(parts[2], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseVector2(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return new Vector2(
+                    float.Parse(parts[0], CultureInfo.InvariantCulture),
+                    float.Parse(parts[1], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseVector2Int(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return new Vector2Int(
+                    int.Parse(parts[0], CultureInfo.InvariantCulture),
+                    int.Parse(parts[1], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseVector3Int(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return new Vector3Int(
+                    int.Parse(parts[0], CultureInfo.InvariantCulture),
+                    int.Parse(parts[1], CultureInfo.InvariantCulture),
+                    int.Parse(parts[2], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseQuaternion(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return Quaternion.Euler(
+                    float.Parse(parts[0], CultureInfo.InvariantCulture),
+                    float.Parse(parts[1], CultureInfo.InvariantCulture),
+                    float.Parse(parts[2], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseColor(string raw)
+            {
+                ColorUtility.TryParseHtmlString(raw, out var color);
+                return color;
+            }
+
+            private static object ParseColor32(string raw)
+            {
+                ColorUtility.TryParseHtmlString(raw, out var color);
+                return (Color32)color;
+            }
+
+            private static object ParseRect(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return new Rect(
+                    float.Parse(parts[0], CultureInfo.InvariantCulture),
+                    float.Parse(parts[1], CultureInfo.InvariantCulture),
+                    float.Parse(parts[2], CultureInfo.InvariantCulture),
+                    float.Parse(parts[3], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseRectInt(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return new RectInt(
+                    int.Parse(parts[0], CultureInfo.InvariantCulture),
+                    int.Parse(parts[1], CultureInfo.InvariantCulture),
+                    int.Parse(parts[2], CultureInfo.InvariantCulture),
+                    int.Parse(parts[3], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseLayerMask(string raw)
+            {
+                var names = raw.Trim('"').Split(',').Select(n => n.Trim()).ToArray();
+                foreach (var name in names)
+                {
+                    if (LayerMask.NameToLayer(name) < 0)
+                        throw new ArgumentException($"'{name}' is not a defined layer name.");
+                }
+                return (LayerMask)LayerMask.GetMask(names);
+            }
 
             private readonly HashSet<string> _builtInNames = new HashSet<string>
             {
@@ -189,6 +292,16 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 ParameterTypeConstants.DoubleParameterName,
                 "byte",
                 "",
+                "vector3",
+                "vector2",
+                "vector2int",
+                "vector3int",
+                "quaternion",
+                "color",
+                "color32",
+                "rect",
+                "rectint",
+                "layermask",
             };
 
             private readonly Dictionary<string, (string Pattern, Func<string, object> Converter, object Source, Type ReturnType, Assembly SourceAssembly)> _custom =
@@ -244,6 +357,13 @@ namespace HamerSoft.Pickle.Editor.Parsing
                     return true;
                 }
 
+                var builtIn = _parameterTypes.OfType<BuiltInParameterType>().FirstOrDefault(t => t.Name == name && t.Converter != null);
+                if (builtIn != null)
+                {
+                    converter = builtIn.Converter;
+                    return true;
+                }
+
                 converter = null;
                 return false;
             }
@@ -251,19 +371,28 @@ namespace HamerSoft.Pickle.Editor.Parsing
             public bool TryGetConverterForType(Type target, Assembly scopeAssembly, out Func<string, object> converter)
             {
                 var matches = _custom.Where(kv => kv.Value.ReturnType == target && kv.Value.SourceAssembly == scopeAssembly).ToList();
-                if (matches.Count == 0)
-                {
-                    converter = null;
-                    return false;
-                }
                 if (matches.Count == 1)
                 {
                     converter = matches[0].Value.Converter;
                     return true;
                 }
+                if (matches.Count > 1)
+                {
+                    throw new PickleParameterTypeConflictException(
+                        $"Multiple custom parameter types registered from assembly '{scopeAssembly.GetName().Name}' return '{target.Name}': {string.Join(", ", matches.Select(m => m.Key))}.");
+                }
 
-                throw new PickleParameterTypeConflictException(
-                    $"Multiple custom parameter types registered from assembly '{scopeAssembly.GetName().Name}' return '{target.Name}': {string.Join(", ", matches.Select(m => m.Key))}.");
+                // No custom (per-assembly) registration claims this type - fall back to a built-in whose own
+                // ParameterType matches, e.g. Vector3 for {vector3} (ADR 0037). Built-ins aren't assembly-scoped.
+                var builtIn = _parameterTypes.OfType<BuiltInParameterType>().FirstOrDefault(t => t.ParameterType == target && t.Converter != null);
+                if (builtIn != null)
+                {
+                    converter = builtIn.Converter;
+                    return true;
+                }
+
+                converter = null;
+                return false;
             }
 
             public void Unregister(string name)

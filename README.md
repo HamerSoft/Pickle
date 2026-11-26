@@ -130,6 +130,8 @@ waits for it to rotate. It's a complete, working reference for everything above.
   writing a `.feature` file and seeing a result in the Test Runner window.
 - [`docs/CORECLR_SUPPORT.md`](docs/CORECLR_SUPPORT.md) — how Pickle itself handles Unity's
   CoreCLR scripting runtime internally, and what's been verified against it.
+- [`docs/UNITY_PARAMETER_TYPES.md`](docs/UNITY_PARAMETER_TYPES.md) — reference for Pickle's
+  built-in Unity value-type parameters (`Vector3`, `Color`, `Quaternion`, ...) in a step pattern.
 - [`docs/adr/`](docs/adr/README.md) — Architecture Decision Records: not just what the code
   does, but why, what alternatives were considered, and what it costs.
 

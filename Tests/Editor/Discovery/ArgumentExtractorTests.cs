@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Parsing;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace HamerSoft.Pickle.Tests.Editor.Discovery
 {
@@ -73,6 +74,9 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             public void GivenNoCtorList(string source, List<NoParameterlessCtor> items) { }
             public void GivenScalarList(string source, List<int> numbers) { }
             public void GivenDictionaryConfig(string source, Dictionary<string, string> config) { }
+            public void GivenVector3(Vector3 position) { }
+            public void GivenColor(Color color) { }
+            public void GivenLayerMask(LayerMask mask) { }
         }
 
         [SetUp]
@@ -236,6 +240,57 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
                 typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenHue)), new[] { "hue" });
             var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "the light turns red", null, null));
             Assert.AreEqual(Hue.Red, args[0]);
+        }
+
+        [Test]
+        public void Extract_Vector3BuiltIn_ConvertsThroughTheRealCompiledPipeline()
+        {
+            var compiled = StepPatternCompiler.CompileStep("the player moves to {vector3}");
+            var binding = new StepBinding(compiled.Regex, typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenVector3)), compiled.ParameterTypeNames);
+            var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "the player moves to (-1.5, 2, 0)", null, null));
+            Assert.AreEqual(new Vector3(-1.5f, 2f, 0f), args[0]);
+        }
+
+        [Test]
+        public void Extract_ColorBuiltIn_ConvertsThroughTheRealCompiledPipeline()
+        {
+            var compiled = StepPatternCompiler.CompileStep("the light turns {color}");
+            var binding = new StepBinding(compiled.Regex, typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenColor)), compiled.ParameterTypeNames);
+            var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "the light turns #FF0000", null, null));
+            Assert.AreEqual(new Color(1f, 0f, 0f, 1f), args[0]);
+        }
+
+        [Test]
+        public void Extract_LayerMaskBuiltIn_ConvertsThroughTheRealCompiledPipeline()
+        {
+            var compiled = StepPatternCompiler.CompileStep("the raycast hits layer {layermask}");
+            var binding = new StepBinding(compiled.Regex, typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenLayerMask)), compiled.ParameterTypeNames);
+            var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "the raycast hits layer \"Default, UI\"", null, null));
+            Assert.AreEqual(LayerMask.GetMask("Default", "UI"), ((LayerMask)args[0]).value);
+        }
+
+        [Test]
+        public void Extract_LayerMaskBuiltIn_UnknownNameThrowsArgumentMismatch()
+        {
+            var compiled = StepPatternCompiler.CompileStep("the raycast hits layer {layermask}");
+            var binding = new StepBinding(compiled.Regex, typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenLayerMask)), compiled.ParameterTypeNames);
+            Assert.Throws<PickleStepArgumentMismatchException>(() =>
+                ArgumentExtractor.Extract(binding, new PickleStep("Given", "the raycast hits layer \"NotARealLayer\"", null, null)));
+        }
+
+        [Test]
+        public void Extract_TwoUnityBuiltInsInOnePattern_CapturesExactlyTwoGroupsNotMoreFromInnerParens()
+        {
+            // Every tuple-shaped built-in's regex has inner capturing parens (one per component); the vendored
+            // CucumberExpression compiler must rewrite those to non-capturing groups, or two placeholders in one
+            // pattern would report far more than two captured values.
+            var compiled = StepPatternCompiler.CompileStep("the player moves to {vector3} carrying {rect}");
+            Assert.AreEqual(2, compiled.ParameterTypeNames.Count);
+            var match = compiled.Regex.Match("the player moves to (1, 2, 3) carrying (0, 0, 100, 50)");
+            Assert.IsTrue(match.Success);
+            Assert.AreEqual(3, match.Groups.Count); // whole match + exactly 2 captures
+            Assert.AreEqual("(1, 2, 3)", match.Groups[1].Value);
+            Assert.AreEqual("(0, 0, 100, 50)", match.Groups[2].Value);
         }
 
         [Test]

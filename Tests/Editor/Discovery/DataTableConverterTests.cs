@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Parsing;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace HamerSoft.Pickle.Tests.Editor.Discovery
 {
@@ -259,6 +260,11 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
         public Shade Color { get; set; }
     }
 
+    class PlacedItem
+    {
+        public Vector3 Position { get; set; }
+    }
+
     public class DataTableConverterCustomConverterTests
     {
         [TearDown]
@@ -276,6 +282,16 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             var table = new PickleDataTable(new[] { new[] { "color" }, new[] { "crimson" } });
 
             Assert.AreEqual(Shade.Crimson, table.ToList<ShadedItem>()[0].Color);
+        }
+
+        [Test]
+        public void ToList_APropertyType_UsesAUnityBuiltInParameterTypeConverter()
+        {
+            // Vector3 is a true built-in (ADR 0037), not a _custom registration - a table column bound to it
+            // must use the same converter a {vector3} step argument does, not fall back to Convert.ChangeType.
+            var table = new PickleDataTable(new[] { new[] { "position" }, new[] { "(1, 2, 3)" } });
+
+            Assert.AreEqual(new Vector3(1, 2, 3), table.ToList<PlacedItem>()[0].Position);
         }
 
         [Test]

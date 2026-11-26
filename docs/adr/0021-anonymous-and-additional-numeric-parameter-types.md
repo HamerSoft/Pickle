@@ -1,6 +1,6 @@
 # 0021. Add the anonymous ({}) and long/double/byte built-in parameter types
 
-**Status:** Accepted
+**Status:** Partially superseded by [0037](0037-unity-value-types-as-built-in-parameter-types.md) (only the "Unity-specific parameter types were deliberately kept out of this ADR's scope" consequence; the four built-ins this ADR adds are unchanged and still Accepted)
 **Date:** 2026-11-24
 
 ## Context

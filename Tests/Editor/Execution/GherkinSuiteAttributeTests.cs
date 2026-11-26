@@ -23,15 +23,17 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
     enum Color { Red, Green, Blue }
 
     // Deliberately NOT [PickleIgnore]: this fixture must be picked up by the real production scan
-    // PickleFeatureRun.For performs on this assembly, proving the {color} pattern compiles and runs end to end.
+    // PickleFeatureRun.For performs on this assembly, proving the {swatch} pattern compiles and runs end to end.
+    // Named "swatch", not "color": "color" became a true built-in Cucumber Expression parameter type (ADR 0037),
+    // and this fixture's own Color enum (a local test-only type) must not collide with that reserved name.
     class ColorParameterTypeSteps
     {
         public static Color? Captured;
 
-        [ParameterType("color", @"red|green|blue")]
+        [ParameterType("swatch", @"red|green|blue")]
         private static Color ParseColor(string value) => (Color)Enum.Parse(typeof(Color), value, ignoreCase: true);
 
-        [Given("the light turns {color}")]
+        [Given("the light turns {swatch}")]
         public void TheLightTurns(Color color) => Captured = color;
     }
 
