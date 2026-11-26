@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using HamerSoft.Pickle.Editor.Discovery;
 using HamerSoft.Pickle.Editor.Parsing;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace HamerSoft.Pickle.Tests.Editor.Discovery
 {
@@ -73,6 +74,9 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
             public void GivenNoCtorList(string source, List<NoParameterlessCtor> items) { }
             public void GivenScalarList(string source, List<int> numbers) { }
             public void GivenDictionaryConfig(string source, Dictionary<string, string> config) { }
+            public void GivenVector3(Vector3 position) { }
+            public void GivenColor(Color color) { }
+            public void GivenLayerMask(LayerMask mask) { }
         }
 
         [SetUp]
@@ -236,6 +240,33 @@ namespace HamerSoft.Pickle.Tests.Editor.Discovery
                 typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenHue)), new[] { "hue" });
             var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "the light turns red", null, null));
             Assert.AreEqual(Hue.Red, args[0]);
+        }
+
+        [Test]
+        public void Extract_Vector3BuiltIn_ConvertsThroughTheRealPipeline()
+        {
+            var binding = new StepBinding(new Regex(@"the player moves to (\(1, 2, 3\))"),
+                typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenVector3)), new[] { "vector3" });
+            var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "the player moves to (1, 2, 3)", null, null));
+            Assert.AreEqual(new Vector3(1, 2, 3), args[0]);
+        }
+
+        [Test]
+        public void Extract_ColorBuiltIn_ConvertsThroughTheRealPipeline()
+        {
+            var binding = new StepBinding(new Regex(@"the light turns (#FF0000)"),
+                typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenColor)), new[] { "color" });
+            var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "the light turns #FF0000", null, null));
+            Assert.AreEqual(new Color(1f, 0f, 0f, 1f), args[0]);
+        }
+
+        [Test]
+        public void Extract_LayerMaskBuiltIn_ConvertsThroughTheRealPipeline()
+        {
+            var binding = new StepBinding(new Regex("the raycast hits layer (\"Default, UI\")"),
+                typeof(FakeSteps).GetMethod(nameof(FakeSteps.GivenLayerMask)), new[] { "layermask" });
+            var args = ArgumentExtractor.Extract(binding, new PickleStep("Given", "the raycast hits layer \"Default, UI\"", null, null));
+            Assert.AreEqual(LayerMask.GetMask("Default", "UI"), ((LayerMask)args[0]).value);
         }
 
         [Test]

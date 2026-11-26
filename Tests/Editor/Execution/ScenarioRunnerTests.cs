@@ -1276,7 +1276,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
             var hooks = new HookRegistry();
             var scenarioCase = new PickleScenarioCase("t", new[] { Step("a step nobody defined") });
             var container = new ScenarioContainer();
-            // Scan only RecordingSteps: a whole-assembly scan also picks up ColorParameterTypeSteps, whose {color}
+            // Scan only RecordingSteps: a whole-assembly scan also picks up ColorParameterTypeSteps, whose {swatch}
             // type is only registered by another fixture, and that invalid pattern would mask the missing step.
             var registry = new StepRegistry();
             registry.ScanType(typeof(RecordingSteps));
