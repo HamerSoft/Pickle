@@ -185,6 +185,15 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 new BuiltInParameterType("byte", ParameterTypeConstants.IntParameterRegexps, typeof(byte), useForSnippets: false),
                 new BuiltInParameterType("", new[] { ParameterTypeConstants.AnonymousParameterRegex }, typeof(object), useForSnippets: false),
                 new BuiltInParameterType("vector3", new[] { @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)" }, typeof(Vector3), useForSnippets: false, converter: ParseVector3),
+                new BuiltInParameterType("vector2", new[] { @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)" }, typeof(Vector2), useForSnippets: false, converter: ParseVector2),
+                new BuiltInParameterType("vector2int", new[] { @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)" }, typeof(Vector2Int), useForSnippets: false, converter: ParseVector2Int),
+                new BuiltInParameterType("vector3int", new[] { @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*\)" }, typeof(Vector3Int), useForSnippets: false, converter: ParseVector3Int),
+                new BuiltInParameterType("quaternion", new[] { @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)" }, typeof(Quaternion), useForSnippets: false, converter: ParseQuaternion),
+                new BuiltInParameterType("color", new[] { @"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?" }, typeof(Color), useForSnippets: false, converter: ParseColor),
+                new BuiltInParameterType("color32", new[] { @"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?" }, typeof(Color32), useForSnippets: false, converter: ParseColor32),
+                new BuiltInParameterType("rect", new[] { @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)" }, typeof(Rect), useForSnippets: false, converter: ParseRect),
+                new BuiltInParameterType("rectint", new[] { @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*\)" }, typeof(RectInt), useForSnippets: false, converter: ParseRectInt),
+                new BuiltInParameterType("layermask", new[] { "\"[A-Za-z0-9_ ]+(?:,[A-Za-z0-9_ ]+)*\"" }, typeof(LayerMask), useForSnippets: false, converter: ParseLayerMask),
             };
 
             private static object ParseVector3(string raw)
@@ -194,6 +203,78 @@ namespace HamerSoft.Pickle.Editor.Parsing
                     float.Parse(parts[0], CultureInfo.InvariantCulture),
                     float.Parse(parts[1], CultureInfo.InvariantCulture),
                     float.Parse(parts[2], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseVector2(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return new Vector2(
+                    float.Parse(parts[0], CultureInfo.InvariantCulture),
+                    float.Parse(parts[1], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseVector2Int(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return new Vector2Int(
+                    int.Parse(parts[0], CultureInfo.InvariantCulture),
+                    int.Parse(parts[1], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseVector3Int(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return new Vector3Int(
+                    int.Parse(parts[0], CultureInfo.InvariantCulture),
+                    int.Parse(parts[1], CultureInfo.InvariantCulture),
+                    int.Parse(parts[2], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseQuaternion(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return Quaternion.Euler(
+                    float.Parse(parts[0], CultureInfo.InvariantCulture),
+                    float.Parse(parts[1], CultureInfo.InvariantCulture),
+                    float.Parse(parts[2], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseColor(string raw)
+            {
+                ColorUtility.TryParseHtmlString(raw, out var color);
+                return color;
+            }
+
+            private static object ParseColor32(string raw)
+            {
+                ColorUtility.TryParseHtmlString(raw, out var color);
+                return (Color32)color;
+            }
+
+            private static object ParseRect(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return new Rect(
+                    float.Parse(parts[0], CultureInfo.InvariantCulture),
+                    float.Parse(parts[1], CultureInfo.InvariantCulture),
+                    float.Parse(parts[2], CultureInfo.InvariantCulture),
+                    float.Parse(parts[3], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseRectInt(string raw)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                return new RectInt(
+                    int.Parse(parts[0], CultureInfo.InvariantCulture),
+                    int.Parse(parts[1], CultureInfo.InvariantCulture),
+                    int.Parse(parts[2], CultureInfo.InvariantCulture),
+                    int.Parse(parts[3], CultureInfo.InvariantCulture));
+            }
+
+            private static object ParseLayerMask(string raw)
+            {
+                var names = raw.Trim('"').Split(',').Select(n => n.Trim()).ToArray();
+                return (LayerMask)LayerMask.GetMask(names);
             }
 
             private readonly HashSet<string> _builtInNames = new HashSet<string>
@@ -207,6 +288,15 @@ namespace HamerSoft.Pickle.Editor.Parsing
                 "byte",
                 "",
                 "vector3",
+                "vector2",
+                "vector2int",
+                "vector3int",
+                "quaternion",
+                "color",
+                "color32",
+                "rect",
+                "rectint",
+                "layermask",
             };
 
             private readonly Dictionary<string, (string Pattern, Func<string, object> Converter, object Source, Type ReturnType, Assembly SourceAssembly)> _custom =

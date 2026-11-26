@@ -2,6 +2,7 @@ using System;
 using System.Reflection.Emit;
 using HamerSoft.Pickle.Editor.Parsing;
 using NUnit.Framework;
+using UnityEngine;
 #if UNITY_7000_0_OR_NEWER
 using System.Reflection;
 using HamerSoft.Pickle.Editor.Discovery;
@@ -132,6 +133,15 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
         [TestCase("double")]
         [TestCase("byte")]
         [TestCase("")]
+        [TestCase("vector2")]
+        [TestCase("vector2int")]
+        [TestCase("vector3int")]
+        [TestCase("quaternion")]
+        [TestCase("color")]
+        [TestCase("color32")]
+        [TestCase("rect")]
+        [TestCase("rectint")]
+        [TestCase("layermask")]
         public void Register_ABuiltInName_Throws(string builtInName)
         {
             Assert.Throws<PickleParameterTypeConflictException>(() =>
@@ -171,6 +181,78 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
             var ex = Assert.Throws<PickleParameterTypeConflictException>(() =>
                 StepPatternCompiler.Register("vector3", @"\d+", raw => raw, new object()));
             Assert.That(ex.Message, Does.Contain("built-in"));
+        }
+
+        [Test]
+        public void TryGetConverter_Vector2_ConvertsPositiveAndNegativeComponents()
+        {
+            Assert.IsTrue(StepPatternCompiler.TryGetConverter("vector2", out var converter));
+            Assert.AreEqual(new Vector2(1, 2), converter("(1, 2)"));
+            Assert.AreEqual(new Vector2(-1.5f, 2f), converter("(-1.5, 2)"));
+        }
+
+        [Test]
+        public void TryGetConverter_Vector2Int_ConvertsPositiveAndNegativeComponents()
+        {
+            Assert.IsTrue(StepPatternCompiler.TryGetConverter("vector2int", out var converter));
+            Assert.AreEqual(new Vector2Int(1, 2), converter("(1, 2)"));
+            Assert.AreEqual(new Vector2Int(-1, 2), converter("(-1, 2)"));
+        }
+
+        [Test]
+        public void TryGetConverter_Vector3Int_ConvertsPositiveAndNegativeComponents()
+        {
+            Assert.IsTrue(StepPatternCompiler.TryGetConverter("vector3int", out var converter));
+            Assert.AreEqual(new Vector3Int(1, 2, 3), converter("(1, 2, 3)"));
+            Assert.AreEqual(new Vector3Int(-1, 2, 0), converter("(-1, 2, 0)"));
+        }
+
+        [Test]
+        public void TryGetConverter_Quaternion_ConvertsEulerDegrees()
+        {
+            Assert.IsTrue(StepPatternCompiler.TryGetConverter("quaternion", out var converter));
+            Assert.AreEqual(Quaternion.Euler(0, 90, 0), converter("(0, 90, 0)"));
+        }
+
+        [Test]
+        public void TryGetConverter_Color_ConvertsSixAndEightDigitHex()
+        {
+            Assert.IsTrue(StepPatternCompiler.TryGetConverter("color", out var converter));
+            Assert.AreEqual(new Color(1f, 0f, 0f, 1f), converter("#FF0000"));
+            Assert.AreEqual(0f, ((Color)converter("#FF000000")).a);
+        }
+
+        [Test]
+        public void TryGetConverter_Color32_ConvertsSixDigitHex()
+        {
+            Assert.IsTrue(StepPatternCompiler.TryGetConverter("color32", out var converter));
+            Color32 expected = new Color(1f, 0f, 0f, 1f);
+            Assert.AreEqual(expected, (Color32)converter("#FF0000"));
+        }
+
+        [Test]
+        public void TryGetConverter_Rect_ConvertsPositionPlusSize()
+        {
+            Assert.IsTrue(StepPatternCompiler.TryGetConverter("rect", out var converter));
+            Assert.AreEqual(new Rect(0, 0, 100, 50), converter("(0, 0, 100, 50)"));
+        }
+
+        [Test]
+        public void TryGetConverter_RectInt_ConvertsPositionPlusSize()
+        {
+            Assert.IsTrue(StepPatternCompiler.TryGetConverter("rectint", out var converter));
+            Assert.AreEqual(new RectInt(0, 0, 100, 50), converter("(0, 0, 100, 50)"));
+        }
+
+        [Test]
+        public void TryGetConverter_LayerMask_TrimsSpaceAfterCommaAndReturnsBitwiseOr()
+        {
+            Assert.IsTrue(StepPatternCompiler.TryGetConverter("layermask", out var converter));
+            var defaultOnly = (LayerMask)converter("\"Default\"");
+            var combined = (LayerMask)converter("\"Default, UI\"");
+            Assert.AreEqual(LayerMask.GetMask("Default", "UI"), combined.value);
+            Assert.AreNotEqual(0, defaultOnly.value);
+            Assert.AreNotEqual(defaultOnly.value, combined.value);
         }
 
         [Test]
