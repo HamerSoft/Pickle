@@ -100,6 +100,26 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         }
 
         [Test]
+        public void BuildFrom_AFeatureLessFile_ContributesAnEmptySuite_AlongsideOtherFiles_WithNoFailingTests()
+        {
+            var featureLessPath = WriteTempFeature(typeof(MarkerForTest).Assembly, "# just a stub, no Feature yet\n");
+            var validPath = WriteTempFeature(typeof(MarkerForTest).Assembly, "Feature: F\n  Scenario: One\n    Given step one\n");
+            try
+            {
+                var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
+
+                Assert.IsTrue(suites.Any(s => s.Tests.Count == 0), "the feature-less file's suite has no tests");
+                var validSuite = suites.Single(s => s.Name == "F");
+                Assert.AreEqual(1, validSuite.Tests.Count);
+            }
+            finally
+            {
+                DeleteTempFeature(featureLessPath);
+                DeleteTempFeature(validPath);
+            }
+        }
+
+        [Test]
         public void BuildFrom_DisambiguatesTwoScenariosWithTheSameTitle_InOneFeature()
         {
             var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,

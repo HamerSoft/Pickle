@@ -19,7 +19,9 @@ namespace HamerSoft.Pickle.Editor.Parsing
             try
             {
                 var document = new Parser().Parse(absoluteFilePath);
-                return MapFeature(document.Feature);
+                return document.Feature == null
+                    ? new PickleFeature(null, new List<PickleStep>(), new List<PickleScenario>())
+                    : MapFeature(document.Feature);
             }
             catch (Exception ex)
             {

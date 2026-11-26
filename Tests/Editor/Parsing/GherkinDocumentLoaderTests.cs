@@ -46,6 +46,18 @@ namespace HamerSoft.Pickle.Tests.Editor.Parsing
             CollectionAssert.DoesNotContain(feature.Scenarios[0].Tags.ToArray(), "@ruletag");
         }
 
+        [TestCase("")]
+        [TestCase("   \n\n  ")]
+        [TestCase("# just a comment\n# another one\n")]
+        public void Load_ReturnsAnEmptyFeature_ForAFeatureLessFile(string content)
+        {
+            var feature = LoadText(content);
+            Assert.IsNull(feature.Name);
+            Assert.AreEqual(0, feature.Background.Count);
+            Assert.AreEqual(0, feature.Scenarios.Count);
+            Assert.AreEqual(0, feature.Tags.Count);
+        }
+
         [Test]
         public void Load_ConcatenatesTheRowsOfEveryExamplesBlock()
         {
