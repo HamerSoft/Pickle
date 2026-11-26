@@ -48,3 +48,12 @@ mechanism (ADR 0015).
 Design doc: `docs/superpowers/specs/2026-11-26-unity-parameter-types-design.md`. Plan:
 `docs/superpowers/plans/2026-11-26-unity-parameter-types.md`. ADR:
 `docs/adr/0035-unity-parameter-type-recipes.md`.
+
+**2026-11-26 (follow-up):** The reporter asked for real shipped code instead of copy-paste
+markdown, and raised that copying `[ParameterType]` methods per test assembly doesn't scale to a
+project with multiple test assemblies. Added a new `Samples~/UnityParameterTypes` sample:
+imported once, anywhere in the project, it registers all ten types via
+`ParameterTypes.Register<T>` from a single `[InitializeOnLoadMethod]`, which applies to every
+`[GherkinSuite]`-marked test assembly with no per-assembly duplication. Design doc:
+`docs/superpowers/specs/2026-11-26-unity-parameter-types-sample-design.md`. ADR:
+`docs/adr/0036-unity-parameter-types-as-a-sample.md`.
