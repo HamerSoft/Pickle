@@ -340,11 +340,16 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
         [Test]
         public void BuildFrom_AnOutlineInsideARule_LeavesARuleLevelBackgroundPlaceholder_Literal()
         {
+            // "v" is a real Examples column, and its row value ("one") resolves to a step that IS defined
+            // (ScenarioRunnerTests.One, "^step one$", scanned in this same test assembly) - so this only fails as
+            // expected when the Rule-level Background step is left literal. If it were substituted (the bug this
+            // fix removes), "step <v>" would become "step one", which matches a real binding and throws nothing,
+            // making Assert.Throws itself fail - a real RED, not a placeholder that was always going to be undefined.
             var featurePath = WriteTempFeature(typeof(MarkerForTest).Assembly,
                 "Feature: Broken rule background placeholder\n" +
                 "  Rule: R\n" +
-                "    Background:\n      Given step <nope>\n" +
-                "    Scenario Outline: Outline\n      Given step one\n      Examples:\n        | v |\n        | 1 |\n");
+                "    Background:\n      Given step <v>\n" +
+                "    Scenario Outline: Outline\n      Given step one\n      Examples:\n        | v   |\n        | one |\n");
             try
             {
                 var suites = new GherkinSuiteAttribute().BuildFrom(new TypeWrapper(typeof(MarkerForTest))).ToList();
@@ -352,7 +357,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Execution
 
                 var enumerator = (IEnumerator)test.Method.MethodInfo.Invoke(null, test.parms.OriginalArguments);
                 var thrown = Assert.Throws<PickleMissingStepException>(() => { while (enumerator.MoveNext()) { } });
-                StringAssert.Contains("nope", thrown.Message);
+                StringAssert.Contains("<v>", thrown.Message);
             }
             finally { DeleteTempFeature(featurePath); }
         }
