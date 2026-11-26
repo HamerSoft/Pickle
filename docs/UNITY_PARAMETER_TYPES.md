@@ -12,21 +12,30 @@ built-ins was considered and explicitly ruled out in
 [ADR 0021](adr/0021-anonymous-and-additional-numeric-parameter-types.md), since there's no single
 syntax every project would agree on.
 
+## Setup
+
+Every recipe below is a bare static method - add it to any `static class` in your test assembly
+(they can all live in the same class; none of them declare their own). Each needs these usings:
+
+```csharp
+using System.Globalization;
+using System.Linq; // LayerMask only
+using HamerSoft.Pickle.Editor.Discovery; // [ParameterType]
+using UnityEngine;
+```
+
 ## Vector2
 
 Literal syntax: `(x, y)`, e.g. `(1, 2)` or `(-1.5, 2)` for a negative component.
 
 ```csharp
-public static class UnityVectorParameterTypes
+[ParameterType("vector2", @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)")]
+public static Vector2 ParseVector2(string raw)
 {
-    [ParameterType("vector2", @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)")]
-    public static Vector2 ParseVector2(string raw)
-    {
-        var parts = raw.Trim('(', ')').Split(',');
-        return new Vector2(
-            float.Parse(parts[0], CultureInfo.InvariantCulture),
-            float.Parse(parts[1], CultureInfo.InvariantCulture));
-    }
+    var parts = raw.Trim('(', ')').Split(',');
+    return new Vector2(
+        float.Parse(parts[0], CultureInfo.InvariantCulture),
+        float.Parse(parts[1], CultureInfo.InvariantCulture));
 }
 ```
 
@@ -35,17 +44,14 @@ public static class UnityVectorParameterTypes
 Literal syntax: `(x, y, z)`, e.g. `(1, 2, 3)` or `(-1.5, 2, 0)` for a negative component.
 
 ```csharp
-public static class UnityVectorParameterTypes
+[ParameterType("vector3", @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)")]
+public static Vector3 ParseVector3(string raw)
 {
-    [ParameterType("vector3", @"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)")]
-    public static Vector3 ParseVector3(string raw)
-    {
-        var parts = raw.Trim('(', ')').Split(',');
-        return new Vector3(
-            float.Parse(parts[0], CultureInfo.InvariantCulture),
-            float.Parse(parts[1], CultureInfo.InvariantCulture),
-            float.Parse(parts[2], CultureInfo.InvariantCulture));
-    }
+    var parts = raw.Trim('(', ')').Split(',');
+    return new Vector3(
+        float.Parse(parts[0], CultureInfo.InvariantCulture),
+        float.Parse(parts[1], CultureInfo.InvariantCulture),
+        float.Parse(parts[2], CultureInfo.InvariantCulture));
 }
 ```
 
@@ -55,16 +61,13 @@ Literal syntax: `(x, y)`, with whole numbers only, e.g. `(1, 2)` or `(-1, 2)` fo
 component.
 
 ```csharp
-public static class UnityVectorParameterTypes
+[ParameterType("vector2int", @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)")]
+public static Vector2Int ParseVector2Int(string raw)
 {
-    [ParameterType("vector2int", @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)")]
-    public static Vector2Int ParseVector2Int(string raw)
-    {
-        var parts = raw.Trim('(', ')').Split(',');
-        return new Vector2Int(
-            int.Parse(parts[0], CultureInfo.InvariantCulture),
-            int.Parse(parts[1], CultureInfo.InvariantCulture));
-    }
+    var parts = raw.Trim('(', ')').Split(',');
+    return new Vector2Int(
+        int.Parse(parts[0], CultureInfo.InvariantCulture),
+        int.Parse(parts[1], CultureInfo.InvariantCulture));
 }
 ```
 
@@ -74,17 +77,14 @@ Literal syntax: `(x, y, z)`, with whole numbers only, e.g. `(1, 2, 3)` or `(-1, 
 negative component.
 
 ```csharp
-public static class UnityVectorParameterTypes
+[ParameterType("vector3int", @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*\)")]
+public static Vector3Int ParseVector3Int(string raw)
 {
-    [ParameterType("vector3int", @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*\)")]
-    public static Vector3Int ParseVector3Int(string raw)
-    {
-        var parts = raw.Trim('(', ')').Split(',');
-        return new Vector3Int(
-            int.Parse(parts[0], CultureInfo.InvariantCulture),
-            int.Parse(parts[1], CultureInfo.InvariantCulture),
-            int.Parse(parts[2], CultureInfo.InvariantCulture));
-    }
+    var parts = raw.Trim('(', ')').Split(',');
+    return new Vector3Int(
+        int.Parse(parts[0], CultureInfo.InvariantCulture),
+        int.Parse(parts[1], CultureInfo.InvariantCulture),
+        int.Parse(parts[2], CultureInfo.InvariantCulture));
 }
 ```
 
@@ -172,15 +172,19 @@ public static RectInt ParseRectInt(string raw)
 
 ## LayerMask
 
-Literal syntax: a quoted, comma-separated layer-name list, e.g. `"Player"` or `"Player,Enemy"`.
-`LayerMask.GetMask` already returns the bitwise OR of every named layer, so `"Player,Enemy"`
-resolves to both layers' bits set, not just the first name's.
+Literal syntax: a quoted, comma-separated layer-name list, e.g. `"Player"` or `"Player, Enemy"`.
+`LayerMask.GetMask` already returns the bitwise OR of every named layer, so `"Player, Enemy"`
+resolves to both layers' bits set, not just the first name's. Each name is trimmed after
+splitting - without that, a space after the comma (which the pattern allows, since some built-in
+layer names contain one, e.g. "Ignore Raycast") would leave a leading space on every name but the
+first, which `LayerMask.GetMask` silently fails to match, dropping that layer from the mask with
+no error.
 
 ```csharp
 [ParameterType("layermask", "\"[A-Za-z0-9_ ]+(?:,[A-Za-z0-9_ ]+)*\"")]
 public static LayerMask ParseLayerMask(string raw)
 {
-    var names = raw.Trim('"').Split(',');
+    var names = raw.Trim('"').Split(',').Select(n => n.Trim()).ToArray();
     return LayerMask.GetMask(names);
 }
 ```
