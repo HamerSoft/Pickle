@@ -1,0 +1,18 @@
+{
+    "name": "com.hamersoft.pickle.Samples.UnityParameterTypes",
+    "rootNamespace": "",
+    "includePlatforms": [
+        "Editor"
+    ],
+    "references": [
+        "GUID:6ca065cee7de5808b890825658e26b42"
+    ],
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

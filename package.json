@@ -34,6 +34,11 @@
       "displayName": "Sphere Demo",
       "description": "A real Canvas/Button-driven scene demonstrating Pickle as a Gherkin test driver for gameplay: a synchronous step that spawns a sphere, and a multi-frame step that waits for it to rotate. Requires com.unity.ugui.",
       "path": "Samples~/SphereDemo"
+    },
+    {
+      "displayName": "Unity Parameter Types",
+      "description": "Registers Vector2/Vector3/Vector2Int/Vector3Int/Quaternion/Color/Color32/Rect/RectInt/LayerMask as Cucumber Expression parameter types, once, for every test assembly in the project - see docs/UNITY_PARAMETER_TYPES.md.",
+      "path": "Samples~/UnityParameterTypes"
     }
   ]
 }
