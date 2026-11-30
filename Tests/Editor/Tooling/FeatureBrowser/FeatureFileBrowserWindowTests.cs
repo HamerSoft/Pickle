@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using HamerSoft.Pickle.Editor.Execution;
 using HamerSoft.Pickle.Editor.Tooling.FeatureBrowser;
 using NUnit.Framework;
 using UnityEditor.UIElements;
@@ -22,6 +23,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
         [TearDown]
         public void TearDown()
         {
+            PickleTagFilter.Expression = null;
             foreach (var window in _windows)
             {
                 if (window != null)
@@ -404,6 +406,242 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
             // the disabled-button gating real pointer-event dispatch would apply, exactly like the other
             // SimulateClick-based tests in this file; the click handler itself must still guard safely.
             Assert.DoesNotThrow(() => SimulateClick(window.NvimButton));
+        }
+
+        [Test]
+        public void CreateGUI_BuildsTagFilterFieldAboveSplitView()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.ReadPersistedExpression = () => null;
+            window.CreateGUI();
+
+            Assert.IsNotNull(window.TagFilterField);
+            Assert.IsNotNull(window.TagFilterErrorLabel);
+            var children = window.rootVisualElement.Children().ToList();
+            var filterRowIndex = children.FindIndex(c => c.Contains(window.TagFilterField));
+            var splitViewIndex = children.FindIndex(c => c == window.SplitView);
+            Assert.Less(filterRowIndex, splitViewIndex, "Tag filter row must render above the split view.");
+        }
+
+        [Test]
+        public void ApplyTagFilterExpression_ValidExpression_SetsFilterAndPersists_ClearsError()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.ReadPersistedExpression = () => null;
+            string captured = "UNSET", persisted = null;
+            window.SetFilterExpression = v => captured = v;
+            window.PersistExpression = v => persisted = v;
+            window.CreateGUI();
+
+            window.ApplyTagFilterExpression("@smoke and not @slow");
+
+            Assert.AreEqual("@smoke and not @slow", captured);
+            Assert.AreEqual("@smoke and not @slow", persisted);
+            Assert.AreEqual(DisplayStyle.None, window.TagFilterErrorLabel.style.display.value);
+        }
+
+        [Test]
+        public void ApplyTagFilterExpression_InvalidExpression_ShowsError_DoesNotSetFilter_StillPersistsRawText()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.ReadPersistedExpression = () => null;
+            string captured = "UNSET", persisted = null;
+            window.SetFilterExpression = v => captured = v;
+            window.PersistExpression = v => persisted = v;
+            window.CreateGUI();
+
+            window.ApplyTagFilterExpression("@smoke and");
+
+            Assert.AreEqual("UNSET", captured, "An invalid expression must never reach PickleTagFilter.Expression.");
+            Assert.AreEqual("@smoke and", persisted);
+            Assert.AreNotEqual(DisplayStyle.None, window.TagFilterErrorLabel.style.display.value);
+            Assert.IsTrue(window.TagFilterErrorLabel.text.Length > 0);
+        }
+
+        [Test]
+        public void ApplyTagFilterExpression_EmptyValue_ClearsFilterToNull_NoError()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.ReadPersistedExpression = () => null;
+            string captured = "UNSET";
+            window.SetFilterExpression = v => captured = v;
+            window.PersistExpression = v => { };
+            window.CreateGUI();
+            window.ApplyTagFilterExpression("@smoke");
+
+            window.ApplyTagFilterExpression("   ");
+
+            Assert.IsNull(captured);
+            Assert.AreEqual(DisplayStyle.None, window.TagFilterErrorLabel.style.display.value);
+        }
+
+        [Test]
+        public void ApplyTagFilterExpression_RecoversFromInvalidToValid_ClearsStaleError_AppliesNewFilter()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.ReadPersistedExpression = () => null;
+            string captured = "UNSET";
+            window.SetFilterExpression = v => captured = v;
+            window.PersistExpression = v => { };
+            window.CreateGUI();
+            window.ApplyTagFilterExpression("@smoke and");
+            Assert.AreNotEqual(DisplayStyle.None, window.TagFilterErrorLabel.style.display.value);
+
+            window.ApplyTagFilterExpression("@smoke and not @slow");
+
+            Assert.AreEqual("@smoke and not @slow", captured);
+            Assert.AreEqual(DisplayStyle.None, window.TagFilterErrorLabel.style.display.value);
+        }
+
+        [Test]
+        public void CreateGUI_PersistedValueNonEmpty_AppliesItAndPopulatesField()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.ReadPersistedExpression = () => "@smoke";
+            string captured = "UNSET";
+            window.SetFilterExpression = v => captured = v;
+            window.PersistExpression = v => { };
+
+            window.CreateGUI();
+
+            Assert.AreEqual("@smoke", window.TagFilterField.value);
+            Assert.AreEqual("@smoke", captured);
+        }
+
+        [Test]
+        public void CreateGUI_PersistedValueEmptyOrAbsent_NeverTouchesPickleTagFilterExpression()
+        {
+            var window = CreateWindow();
+            window.DiscoverFeatureFiles = () => Array.Empty<string>();
+            window.ReadPersistedExpression = () => null;
+            string captured = "UNSET";
+            window.SetFilterExpression = v => captured = v;
+
+            window.CreateGUI();
+
+            Assert.AreEqual("UNSET", captured);
+            Assert.AreEqual(string.Empty, window.TagFilterField.value);
+        }
+
+        [Test]
+        public void OnFeatureFileSelected_ScenarioExcludedByFilter_ScenarioAndStepLinesDimmed_FeatureLineNot()
+        {
+            PickleTagFilter.Expression = "@smoke";
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n    Given step\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                Assert.AreEqual(1f, ((Label)window.PreviewScrollView[0]).style.opacity.value);
+                Assert.AreEqual(0.5f, ((Label)window.PreviewScrollView[1]).style.opacity.value);
+                Assert.AreEqual(0.5f, ((Label)window.PreviewScrollView[2]).style.opacity.value);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void OnFeatureFileSelected_ScenarioMatchesFilter_NotDimmed()
+        {
+            PickleTagFilter.Expression = "@smoke";
+            var tempPath = WriteTempFeature("Feature: X\n  @smoke\n  Scenario: Y\n    Given step\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                Assert.AreEqual(1f, ((Label)window.PreviewScrollView[2]).style.opacity.value);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void OnFeatureFileSelected_NoFilterSet_NeverDims_EvenForUnmatchedTags()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n    Given step\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                for (var i = 0; i < window.PreviewScrollView.childCount; i++)
+                    Assert.AreEqual(1f, ((Label)window.PreviewScrollView[i]).style.opacity.value);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void OnFeatureFileSelected_MalformedFeatureFile_FilterSet_DoesNotThrow_RendersUnannotated()
+        {
+            PickleTagFilter.Expression = "@smoke";
+            var tempPath = WriteTempFeature("Feature\nSscenario ::: not gherkin\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                Assert.DoesNotThrow(() => window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath)));
+                for (var i = 0; i < window.PreviewScrollView.childCount; i++)
+                    Assert.AreEqual(1f, ((Label)window.PreviewScrollView[i]).style.opacity.value);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void OnFeatureFileSelected_MixedOutline_ExamplesLineGetsSuffix()
+        {
+            PickleTagFilter.Expression = "@keep";
+            var tempPath = WriteTempFeature(
+                "Feature: X\n" +
+                "  Scenario Outline: Z\n" +
+                "    Given step <n>\n\n" +
+                "    @keep\n" +
+                "    Examples:\n" +
+                "      | n |\n" +
+                "      | 1 |\n\n" +
+                "    @drop\n" +
+                "    Examples:\n" +
+                "      | n |\n" +
+                "      | 2 |\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                var examplesLabel = window.PreviewScrollView.Children()
+                    .Cast<Label>().First(l => l.text.Contains("Examples:"));
+                StringAssert.Contains("1 of 2 rows excluded by filter", examplesLabel.text);
+            }
+            finally { File.Delete(tempPath); }
         }
 
         // Clickable.Invoke(EventBase) is `protected` on this Unity version (it was public in the plan's

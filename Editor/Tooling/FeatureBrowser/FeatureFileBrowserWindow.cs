@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using HamerSoft.Pickle.Editor.Execution;
+using HamerSoft.Pickle.Editor.Parsing;
 using Unity.CodeEditor;
 using UnityEditor;
 using UnityEditor.UIElements;
@@ -44,6 +46,17 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
         /// </summary>
         internal Action<string, string> StartProcess = DefaultStartProcess;
 
+        internal const string TagFilterSettingsKey = "Pickle.TagFilterExpression";
+
+        /// <summary>Reads the persisted tag filter expression. Defaults to <see cref="EditorUserSettings"/>; overridable in tests.</summary>
+        internal Func<string> ReadPersistedExpression = () => EditorUserSettings.GetConfigValue(TagFilterSettingsKey);
+
+        /// <summary>Persists the raw tag filter text (valid or not). Defaults to <see cref="EditorUserSettings"/>; overridable in tests.</summary>
+        internal Action<string> PersistExpression = value => EditorUserSettings.SetConfigValue(TagFilterSettingsKey, value);
+
+        /// <summary>Applies a validated expression to the real static filter. Defaults to <see cref="PickleTagFilter.Expression"/>; overridable in tests.</summary>
+        internal Action<string> SetFilterExpression = value => PickleTagFilter.Expression = value;
+
         private bool _nvimAvailableCached;
 
         internal FeatureFileTreeNode SelectedNode { get; private set; }
@@ -63,6 +76,10 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
 
         internal TwoPaneSplitView SplitView { get; private set; }
 
+        internal TextField TagFilterField { get; private set; }
+
+        internal Label TagFilterErrorLabel { get; private set; }
+
         [MenuItem("Tools/HamerSoft/Pickle/Feature File Browser")]
         private static void Open()
         {
@@ -81,6 +98,22 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
 
         internal void CreateGUI()
         {
+            TagFilterField = new TextField("Tag filter:")
+            {
+                tooltip = "Changes take effect next time the Test Runner refreshes its test list."
+            };
+            TagFilterErrorLabel = new Label { style = { display = DisplayStyle.None } };
+            TagFilterField.RegisterValueChangedCallback(evt => ApplyTagFilterExpression(evt.newValue));
+            var filterRow = new VisualElement();
+            filterRow.Add(TagFilterField);
+            filterRow.Add(TagFilterErrorLabel);
+            // Insert, not Add: this must render above splitView regardless of when in this
+            // method splitView itself gets added to rootVisualElement.
+            rootVisualElement.Insert(0, filterRow);
+
+            var persistedExpression = ReadPersistedExpression();
+            TagFilterField.SetValueWithoutNotify(persistedExpression ?? string.Empty);
+
             CurrentTreeRoots = FeatureFileTree.Build(DiscoverFeatureFiles());
 
             var splitView = new TwoPaneSplitView(0, TreePaneWidth, TwoPaneSplitViewOrientation.Horizontal);
@@ -134,6 +167,47 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
             _nvimAvailableCached = CheckNvimAvailable();
             // Nothing is selected yet, so NvimButton starts disabled, consistent with Edit/Reveal.
             NvimButton.SetEnabled(false);
+
+            if (!string.IsNullOrWhiteSpace(persistedExpression))
+            {
+                ApplyTagFilterExpression(persistedExpression);
+            }
+        }
+
+        /// <summary>
+        /// Validates <paramref name="rawValue"/> before ever touching <see cref="PickleTagFilter.Expression"/> -
+        /// that setter only stores the string, it never parses (parsing is lazy, inside the internal
+        /// <see cref="PickleTagFilter.Matches"/>), so assigning before validating would let an invalid
+        /// expression become the active filter silently. An empty/whitespace value clears the filter
+        /// (<c>null</c>) rather than being parsed - <see cref="TagExpression.Parse"/> throws on an empty string,
+        /// but <see cref="PickleTagFilter.Matches"/> already treats a <c>null</c>/empty expression as
+        /// "always match", so parsing one here would wrongly flag clearing the field as an error.
+        /// </summary>
+        internal void ApplyTagFilterExpression(string rawValue)
+        {
+            PersistExpression(rawValue);
+
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                SetFilterExpression(null);
+                TagFilterErrorLabel.style.display = DisplayStyle.None;
+            }
+            else
+            {
+                try
+                {
+                    TagExpression.Parse(rawValue);
+                    SetFilterExpression(rawValue);
+                    TagFilterErrorLabel.style.display = DisplayStyle.None;
+                }
+                catch (PickleTagExpressionException e)
+                {
+                    TagFilterErrorLabel.text = e.Message;
+                    TagFilterErrorLabel.style.display = DisplayStyle.Flex;
+                }
+            }
+
+            OnFeatureFileSelected(SelectedNode);
         }
 
         private void BuildActionButtons(VisualElement previewHeader)
@@ -250,9 +324,34 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
             }
 
             var lines = text.Split('\n');
-            foreach (var line in lines)
+
+            IReadOnlyList<ScenarioLineAnnotation> annotations = null;
+            if (!string.IsNullOrEmpty(PickleTagFilter.Expression))
             {
-                PreviewScrollView.Add(new Label(GherkinLineRenderer.ToRichText(line)) { enableRichText = true });
+                try
+                {
+                    var feature = GherkinDocumentLoader.Load(absolutePath);
+                    annotations = ScenarioFilterAnnotator.Annotate(lines, feature);
+                }
+                catch (PickleParseException)
+                {
+                    annotations = null;
+                }
+            }
+
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var label = new Label(GherkinLineRenderer.ToRichText(lines[i])) { enableRichText = true };
+                var annotation = annotations != null && i < annotations.Count ? annotations[i] : default;
+                // Always assigned explicitly (both branches): an inline style never assigned reads back as the
+                // struct's default 0f in this detached-panel preview, not the USS-resolved 1f, so leaving the
+                // "not excluded" branch unset would make every unannotated/no-filter line look excluded too.
+                label.style.opacity = annotation.Excluded ? 0.5f : 1f;
+                if (annotation.Suffix != null)
+                {
+                    label.text += $" <color=#808080>{annotation.Suffix}</color>";
+                }
+                PreviewScrollView.Add(label);
             }
         }
 
