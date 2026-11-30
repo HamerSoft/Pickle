@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using HamerSoft.Pickle.Editor.Execution;
+using HamerSoft.Pickle.Editor.Parsing;
 using Unity.CodeEditor;
 using UnityEditor;
 using UnityEditor.UIElements;
@@ -323,9 +324,34 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
             }
 
             var lines = text.Split('\n');
-            foreach (var line in lines)
+
+            IReadOnlyList<ScenarioLineAnnotation> annotations = null;
+            if (!string.IsNullOrEmpty(PickleTagFilter.Expression))
             {
-                PreviewScrollView.Add(new Label(GherkinLineRenderer.ToRichText(line)) { enableRichText = true });
+                try
+                {
+                    var feature = GherkinDocumentLoader.Load(absolutePath);
+                    annotations = ScenarioFilterAnnotator.Annotate(lines, feature);
+                }
+                catch (PickleParseException)
+                {
+                    annotations = null;
+                }
+            }
+
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var label = new Label(GherkinLineRenderer.ToRichText(lines[i])) { enableRichText = true };
+                var annotation = annotations != null && i < annotations.Count ? annotations[i] : default;
+                // Always assigned explicitly (both branches): an inline style never assigned reads back as the
+                // struct's default 0f in this detached-panel preview, not the USS-resolved 1f, so leaving the
+                // "not excluded" branch unset would make every unannotated/no-filter line look excluded too.
+                label.style.opacity = annotation.Excluded ? 0.5f : 1f;
+                if (annotation.Suffix != null)
+                {
+                    label.text += $" <color=#808080>{annotation.Suffix}</color>";
+                }
+                PreviewScrollView.Add(label);
             }
         }
 

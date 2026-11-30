@@ -529,6 +529,121 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
             Assert.AreEqual(string.Empty, window.TagFilterField.value);
         }
 
+        [Test]
+        public void OnFeatureFileSelected_ScenarioExcludedByFilter_ScenarioAndStepLinesDimmed_FeatureLineNot()
+        {
+            PickleTagFilter.Expression = "@smoke";
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n    Given step\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                Assert.AreEqual(1f, ((Label)window.PreviewScrollView[0]).style.opacity.value);
+                Assert.AreEqual(0.5f, ((Label)window.PreviewScrollView[1]).style.opacity.value);
+                Assert.AreEqual(0.5f, ((Label)window.PreviewScrollView[2]).style.opacity.value);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void OnFeatureFileSelected_ScenarioMatchesFilter_NotDimmed()
+        {
+            PickleTagFilter.Expression = "@smoke";
+            var tempPath = WriteTempFeature("Feature: X\n  @smoke\n  Scenario: Y\n    Given step\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                Assert.AreEqual(1f, ((Label)window.PreviewScrollView[2]).style.opacity.value);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void OnFeatureFileSelected_NoFilterSet_NeverDims_EvenForUnmatchedTags()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n    Given step\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                for (var i = 0; i < window.PreviewScrollView.childCount; i++)
+                    Assert.AreEqual(1f, ((Label)window.PreviewScrollView[i]).style.opacity.value);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void OnFeatureFileSelected_MalformedFeatureFile_FilterSet_DoesNotThrow_RendersUnannotated()
+        {
+            PickleTagFilter.Expression = "@smoke";
+            var tempPath = WriteTempFeature("Feature\nSscenario ::: not gherkin\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                Assert.DoesNotThrow(() => window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath)));
+                for (var i = 0; i < window.PreviewScrollView.childCount; i++)
+                    Assert.AreEqual(1f, ((Label)window.PreviewScrollView[i]).style.opacity.value);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void OnFeatureFileSelected_MixedOutline_ExamplesLineGetsSuffix()
+        {
+            PickleTagFilter.Expression = "@keep";
+            var tempPath = WriteTempFeature(
+                "Feature: X\n" +
+                "  Scenario Outline: Z\n" +
+                "    Given step <n>\n\n" +
+                "    @keep\n" +
+                "    Examples:\n" +
+                "      | n |\n" +
+                "      | 1 |\n\n" +
+                "    @drop\n" +
+                "    Examples:\n" +
+                "      | n |\n" +
+                "      | 2 |\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => Array.Empty<string>();
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                window.OnFeatureFileSelected(new FeatureFileTreeNode("X.feature", tempPath));
+
+                var examplesLabel = window.PreviewScrollView.Children()
+                    .Cast<Label>().First(l => l.text.Contains("Examples:"));
+                StringAssert.Contains("1 of 2 rows excluded by filter", examplesLabel.text);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
         // Clickable.Invoke(EventBase) is `protected` on this Unity version (it was public in the plan's
         // assumed version), so the brief's exact `button.clickable.Invoke(null)` call doesn't compile here.
         // Reflection is used to invoke that same protected method, which is otherwise exactly the call
