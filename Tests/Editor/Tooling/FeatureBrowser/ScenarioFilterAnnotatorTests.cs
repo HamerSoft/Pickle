@@ -141,5 +141,52 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
             Assert.IsFalse(result[0].Excluded);
             Assert.IsTrue(result[1].Excluded);
         }
+
+        [Test]
+        public void Annotate_TagLinesAboveScenario_TakeTheirOwnScenariosExcludedState()
+        {
+            // Regression: a tag line directly above a Scenario: line was previously given the PRECEDING
+            // scenario's excluded state (the block hadn't started yet when that line was visited), so an
+            // excluded scenario's own tag stayed bright and an included scenario's tag was wrongly dimmed.
+            PickleTagFilter.Expression = "@keep";
+            var dropped = new PickleScenario("A", Array.Empty<PickleStep>(), new[] { "@drop" }, examples: null);
+            var kept = new PickleScenario("B", Array.Empty<PickleStep>(), new[] { "@keep" }, examples: null);
+            var feature = new PickleFeature("X", Array.Empty<PickleStep>(), new[] { dropped, kept });
+            var lines = new[] { "@drop", "Scenario: A", "", "@keep", "Scenario: B" };
+            var result = ScenarioFilterAnnotator.Annotate(lines, feature);
+            Assert.IsTrue(result[0].Excluded, "@drop tag line must be excluded together with its own scenario A.");
+            Assert.IsTrue(result[1].Excluded);
+            Assert.IsFalse(result[3].Excluded, "@keep tag line must not inherit scenario A's excluded state.");
+            Assert.IsFalse(result[4].Excluded);
+        }
+
+        [Test]
+        public void Annotate_MoreScenarioKeywordLinesThanParsedScenarios_DoesNotThrow_StopsAnnotatingPastThem()
+        {
+            // Regression: the accepted textual-boundary limitation (a doc string whose content starts a line
+            // with literal "Scenario:") must degrade to "no further marking", never an IndexOutOfRangeException
+            // that escapes the window's catch(PickleParseException) and leaves the preview pane empty.
+            PickleTagFilter.Expression = "@keep";
+            var scenario = new PickleScenario("A", Array.Empty<PickleStep>(), new[] { "@drop" }, examples: null);
+            var feature = new PickleFeature("X", Array.Empty<PickleStep>(), new[] { scenario });
+            var lines = new[] { "Scenario: A", "Scenario: not a real scenario" };
+
+            IReadOnlyList<ScenarioLineAnnotation> result = null;
+            Assert.DoesNotThrow(() => result = ScenarioFilterAnnotator.Annotate(lines, feature));
+
+            Assert.IsTrue(result[0].Excluded);
+            Assert.IsFalse(result[1].Excluded);
+        }
+
+        [Test]
+        public void Annotate_ExampleKeyword_RecognizedAsScenarioSynonym()
+        {
+            // "Example:" is Cucumber's default-English-dialect synonym for "Scenario:".
+            PickleTagFilter.Expression = "@keep";
+            var scenario = new PickleScenario("A", Array.Empty<PickleStep>(), new[] { "@drop" }, examples: null);
+            var feature = new PickleFeature("X", Array.Empty<PickleStep>(), new[] { scenario });
+            var result = ScenarioFilterAnnotator.Annotate(new[] { "Example: A" }, feature);
+            Assert.IsTrue(result[0].Excluded);
+        }
     }
 }
