@@ -150,6 +150,36 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
         }
 
         [Test]
+        public void ApplyExclusionFlags_NonExcludedSiblingPrecedesExcludedFolderSubtree_SetsTrueOnSkippedSubtree()
+        {
+            // Regression test for a short-circuiting `children.All(child => Apply(...))`: if a non-excluded
+            // sibling is iterated before an excluded folder subtree, All() would stop early and leave that
+            // subtree's own FullyExcluded flag unset. Build() always sorts folders before files, so this
+            // ordering (file, then folder) is constructed by hand rather than via Build().
+            PickleTagFilter.Expression = "@keep";
+
+            var twoFeature = new TreeViewItemData<FeatureFileTreeNode>(2,
+                new FeatureFileTreeNode("Two.feature", "Assets/A/B/Two.feature"));
+            var folderB = new TreeViewItemData<FeatureFileTreeNode>(1,
+                new FeatureFileTreeNode("B", null), new List<TreeViewItemData<FeatureFileTreeNode>> { twoFeature });
+            var oneFeature = new TreeViewItemData<FeatureFileTreeNode>(0,
+                new FeatureFileTreeNode("One.feature", "Assets/A/One.feature"));
+            var folderA = new TreeViewItemData<FeatureFileTreeNode>(3,
+                new FeatureFileTreeNode("A", null),
+                new List<TreeViewItemData<FeatureFileTreeNode>> { oneFeature, folderB });
+
+            var cache = new Dictionary<string, PickleFeature>
+            {
+                ["Assets/A/One.feature"] = IncludedFeature(),
+                ["Assets/A/B/Two.feature"] = ExcludedFeature(),
+            };
+
+            FeatureFileTree.ApplyExclusionFlags(new[] { folderA }, cache);
+
+            Assert.IsTrue(folderB.data.FullyExcluded);
+        }
+
+        [Test]
         public void ApplyExclusionFlags_EmptyRoots_DoesNotThrow()
         {
             Assert.DoesNotThrow(() => FeatureFileTree.ApplyExclusionFlags(
