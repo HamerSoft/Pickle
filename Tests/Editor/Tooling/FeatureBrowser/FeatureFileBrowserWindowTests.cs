@@ -644,6 +644,267 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
             finally { File.Delete(tempPath); }
         }
 
+        [Test]
+        public void CreateGUI_PopulatesParsedFeatureCache_ForDiscoveredFiles()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { tempPath };
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                Assert.IsTrue(window.ParsedFeatureCache.ContainsKey(tempPath));
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void CreateGUI_NoFilterSet_NoNodeFullyExcluded()
+        {
+            // A clean, controlled synthetic asset path (mapped to the real temp file via ResolveAbsolutePath)
+            // instead of the real absolute temp path: FeatureFileTree.Build splits on '/', and the real temp
+            // path (e.g. "/tmp/pickle_browser_test_xxx.feature" on Linux/macOS) would make CurrentTreeRoots[0]
+            // a FOLDER node, not the FILE node this test means to assert on.
+            const string AssetPath = "Assets/A/X.feature";
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { AssetPath };
+                window.ResolveAbsolutePath = p => p == AssetPath ? tempPath : p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                var folderA = window.CurrentTreeRoots[0];
+                var folderB = folderA.children.First();
+                var fileNode = folderB.children.First();
+                Assert.IsFalse(fileNode.data.FullyExcluded);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void CreateGUI_PersistedFilterSet_FileFullyExcluded_NodeFlagTrueAfterCreateGUI()
+        {
+            const string AssetPath = "Assets/A/X.feature";
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { AssetPath };
+                window.ResolveAbsolutePath = p => p == AssetPath ? tempPath : p;
+                window.ReadPersistedExpression = () => "@smoke";
+                window.PersistExpression = v => { };
+                window.CreateGUI();
+
+                // Deliberate end-to-end proof through the real window: the FILE node and BOTH ancestor
+                // FOLDER nodes ("Assets", "A") must roll up to FullyExcluded == true - not just whichever
+                // single node a single-file tree's root happens to coincide with.
+                var folderA = window.CurrentTreeRoots[0];
+                var folderB = folderA.children.First();
+                var fileNode = folderB.children.First();
+
+                Assert.IsTrue(fileNode.data.FullyExcluded);
+                Assert.IsTrue(folderB.data.FullyExcluded, "Folder 'A' must roll up from its fully-excluded file.");
+                Assert.IsTrue(folderA.data.FullyExcluded, "Root folder 'Assets' must roll up from its fully-excluded descendant.");
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void RefreshTree_UpdatedFileContent_RecomputesFlags()
+        {
+            const string AssetPath = "Assets/A/X.feature";
+            PickleTagFilter.Expression = "@smoke";
+            var tempPath = WriteTempFeature("Feature: X\n  @smoke\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { AssetPath };
+                window.ResolveAbsolutePath = p => p == AssetPath ? tempPath : p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+                var folderA = window.CurrentTreeRoots[0];
+                var folderB = folderA.children.First();
+                var fileNode = folderB.children.First();
+                Assert.IsFalse(fileNode.data.FullyExcluded);
+
+                File.WriteAllText(tempPath, "Feature: X\n  @other\n  Scenario: Y\n");
+                window.RefreshTree();
+
+                // RefreshTree rebuilds CurrentTreeRoots from scratch, so re-walk it rather than reusing the
+                // pre-refresh node references.
+                folderA = window.CurrentTreeRoots[0];
+                folderB = folderA.children.First();
+                fileNode = folderB.children.First();
+                Assert.IsTrue(fileNode.data.FullyExcluded);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void RefreshTree_MalformedFile_OmittedFromCache_NodeFlagFalse()
+        {
+            const string AssetPath = "Assets/A/X.feature";
+            PickleTagFilter.Expression = "@smoke";
+            var tempPath = WriteTempFeature("Feature\nSscenario ::: not gherkin\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { AssetPath };
+                window.ResolveAbsolutePath = p => p == AssetPath ? tempPath : p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                Assert.IsFalse(window.ParsedFeatureCache.ContainsKey(AssetPath));
+                var folderA = window.CurrentTreeRoots[0];
+                var folderB = folderA.children.First();
+                var fileNode = folderB.children.First();
+                Assert.IsFalse(fileNode.data.FullyExcluded);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void ApplyTagFilterExpression_ChangingFilter_RecomputesFlags_WithoutReparsing()
+        {
+            const string AssetPath = "Assets/A/X.feature";
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { AssetPath };
+                var resolveCalls = 0;
+                window.ResolveAbsolutePath = p => { resolveCalls++; return p == AssetPath ? tempPath : p; };
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+                var callsAfterCreateGui = resolveCalls;
+                var folderA = window.CurrentTreeRoots[0];
+                var folderB = folderA.children.First();
+                var fileNode = folderB.children.First();
+                Assert.IsFalse(fileNode.data.FullyExcluded);
+
+                window.ApplyTagFilterExpression("@smoke");
+
+                // ApplyTagFilterExpression recomputes flags in place on the existing tree (it does not
+                // rebuild CurrentTreeRoots), so the node references captured above are still the live nodes.
+                Assert.IsTrue(fileNode.data.FullyExcluded);
+                Assert.AreEqual(callsAfterCreateGui, resolveCalls,
+                    "Changing the filter must reuse the cached parsed features, not re-resolve/re-parse files.");
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void ApplyTagFilterExpression_ClearedFilter_ResetsAllNodeFlagsToFalse()
+        {
+            const string AssetPath = "Assets/A/X.feature";
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { AssetPath };
+                window.ResolveAbsolutePath = p => p == AssetPath ? tempPath : p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+                window.ApplyTagFilterExpression("@smoke");
+                var folderA = window.CurrentTreeRoots[0];
+                var folderB = folderA.children.First();
+                var fileNode = folderB.children.First();
+                Assert.IsTrue(fileNode.data.FullyExcluded);
+
+                window.ApplyTagFilterExpression("");
+
+                Assert.IsFalse(fileNode.data.FullyExcluded);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void ApplyTagFilterExpression_InvalidExpression_NodeFlagsUnchanged()
+        {
+            const string AssetPath = "Assets/A/X.feature";
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { AssetPath };
+                window.ResolveAbsolutePath = p => p == AssetPath ? tempPath : p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+                window.ApplyTagFilterExpression("@smoke");
+                var folderA = window.CurrentTreeRoots[0];
+                var folderB = folderA.children.First();
+                var fileNode = folderB.children.First();
+                Assert.IsTrue(fileNode.data.FullyExcluded);
+
+                window.ApplyTagFilterExpression("@smoke and");
+
+                Assert.IsTrue(fileNode.data.FullyExcluded,
+                    "An invalid expression must never change the active filter, so flags computed from the old filter must stand.");
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void CreateGUI_InvalidActiveFilterExpression_DoesNotThrow_WindowOpensNormally()
+        {
+            // Simulates a malformed PICKLE_TAG_FILTER environment variable: PickleTagFilter.Expression's
+            // env-var fallback is lazy (read once, on first access), so setting it directly here reproduces
+            // the exact same TagExpression.Parse failure path a bad env var would hit on a fresh domain
+            // reload, without needing a real environment variable in a unit test.
+            const string AssetPath = "Assets/A/X.feature";
+            PickleTagFilter.Expression = "@smoke and";
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { AssetPath };
+                window.ResolveAbsolutePath = p => p == AssetPath ? tempPath : p;
+                window.ReadPersistedExpression = () => null;
+
+                Assert.DoesNotThrow(() => window.CreateGUI());
+
+                Assert.IsNotNull(window.TreeViewElement);
+                var folderA = window.CurrentTreeRoots[0];
+                var folderB = folderA.children.First();
+                var fileNode = folderB.children.First();
+                Assert.IsFalse(fileNode.data.FullyExcluded,
+                    "A malformed active filter must fail open: nothing flagged as excluded, rather than crashing.");
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void RefreshTree_InvalidActiveFilterExpression_DoesNotThrow()
+        {
+            const string AssetPath = "Assets/A/X.feature";
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { AssetPath };
+                window.ResolveAbsolutePath = p => p == AssetPath ? tempPath : p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                // The active filter turns malformed between the initial build and a later refresh (e.g. the
+                // PICKLE_TAG_FILTER env var's lazy first read happening to land here instead of at CreateGUI
+                // time, or anything else that sets PickleTagFilter.Expression to a malformed string mid-session).
+                PickleTagFilter.Expression = "@smoke and";
+
+                Assert.DoesNotThrow(() => window.RefreshTree());
+                var folderA = window.CurrentTreeRoots[0];
+                var folderB = folderA.children.First();
+                var fileNode = folderB.children.First();
+                Assert.IsFalse(fileNode.data.FullyExcluded);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
         // Clickable.Invoke(EventBase) is `protected` on this Unity version (it was public in the plan's
         // assumed version), so the brief's exact `button.clickable.Invoke(null)` call doesn't compile here.
         // Reflection is used to invoke that same protected method, which is otherwise exactly the call

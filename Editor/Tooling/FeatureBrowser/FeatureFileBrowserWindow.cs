@@ -74,6 +74,9 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
         internal IReadOnlyList<TreeViewItemData<FeatureFileTreeNode>> CurrentTreeRoots { get; private set; } =
             Array.Empty<TreeViewItemData<FeatureFileTreeNode>>();
 
+        internal IReadOnlyDictionary<string, PickleFeature> ParsedFeatureCache { get; private set; } =
+            new Dictionary<string, PickleFeature>();
+
         internal TwoPaneSplitView SplitView { get; private set; }
 
         internal TextField TagFilterField { get; private set; }
@@ -114,7 +117,10 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
             var persistedExpression = ReadPersistedExpression();
             TagFilterField.SetValueWithoutNotify(persistedExpression ?? string.Empty);
 
-            CurrentTreeRoots = FeatureFileTree.Build(DiscoverFeatureFiles());
+            var featureFilePaths = DiscoverFeatureFiles();
+            CurrentTreeRoots = FeatureFileTree.Build(featureFilePaths);
+            ParsedFeatureCache = FeatureParseCache.Build(featureFilePaths, ResolveAbsolutePath);
+            FeatureFileTree.ApplyExclusionFlags(CurrentTreeRoots, ParsedFeatureCache);
 
             var splitView = new TwoPaneSplitView(0, TreePaneWidth, TwoPaneSplitViewOrientation.Horizontal);
             // TwoPaneSplitView has no implicit height: its non-fixed pane grows to fill the split
@@ -128,7 +134,13 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
             TreeViewElement = new TreeView
             {
                 makeItem = () => new Label(),
-                bindItem = (element, index) => ((Label)element).text = TreeViewElement.GetItemDataForIndex<FeatureFileTreeNode>(index).Name,
+                bindItem = (element, index) =>
+                {
+                    var node = TreeViewElement.GetItemDataForIndex<FeatureFileTreeNode>(index);
+                    var label = (Label)element;
+                    label.text = node.Name;
+                    label.style.opacity = node.FullyExcluded ? 0.5f : 1f;
+                },
             };
             // TreeView.SetRootItems needs IList<T>; FeatureFileTree.Build only promises IReadOnlyList<T>, so
             // materialize a list rather than casting and coupling to its concrete return type.
@@ -207,6 +219,9 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
                 }
             }
 
+            FeatureFileTree.ApplyExclusionFlags(CurrentTreeRoots, ParsedFeatureCache);
+            TreeViewElement.Rebuild();
+
             OnFeatureFileSelected(SelectedNode);
         }
 
@@ -245,7 +260,10 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
 
             var previouslySelectedPath = SelectedNode?.AssetPath;
 
-            CurrentTreeRoots = FeatureFileTree.Build(DiscoverFeatureFiles());
+            var featureFilePaths = DiscoverFeatureFiles();
+            CurrentTreeRoots = FeatureFileTree.Build(featureFilePaths);
+            ParsedFeatureCache = FeatureParseCache.Build(featureFilePaths, ResolveAbsolutePath);
+            FeatureFileTree.ApplyExclusionFlags(CurrentTreeRoots, ParsedFeatureCache);
             TreeViewElement.SetRootItems(CurrentTreeRoots.ToList());
             TreeViewElement.Rebuild(); // RefreshTree needs an explicit Rebuild since it's called outside CreateGUI's initial build.
 
