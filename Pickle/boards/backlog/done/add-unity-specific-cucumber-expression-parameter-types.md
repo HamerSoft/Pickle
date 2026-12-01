@@ -48,3 +48,24 @@ mechanism (ADR 0015).
 Design doc: `docs/superpowers/specs/2026-11-26-unity-parameter-types-design.md`. Plan:
 `docs/superpowers/plans/2026-11-26-unity-parameter-types.md`. ADR:
 `docs/adr/0035-unity-parameter-type-recipes.md`.
+
+**2026-11-26 (follow-up):** The reporter asked for real shipped code instead of copy-paste
+markdown, and raised that copying `[ParameterType]` methods per test assembly doesn't scale to a
+project with multiple test assemblies. Added a new `Samples~/UnityParameterTypes` sample:
+imported once, anywhere in the project, it registers all ten types via
+`ParameterTypes.Register<T>` from a single `[InitializeOnLoadMethod]`, which applies to every
+`[GherkinSuite]`-marked test assembly with no per-assembly duplication. Design doc:
+`docs/superpowers/specs/2026-11-26-unity-parameter-types-sample-design.md`. ADR:
+`docs/adr/0036-unity-parameter-types-as-a-sample.md`.
+
+**2026-11-26 (follow-up 2):** The reporter decided zero-setup matters more than per-project syntax
+override and asked for these to work like `{int}` does, with no import step at all. All ten are
+now true Pickle built-ins - `{vector2}`, `{vector3}`, `{vector2int}`, `{vector3int}`,
+`{quaternion}`, `{color}`, `{color32}`, `{rect}`, `{rectint}`, `{layermask}` work with zero setup
+in every project, and registering any of the ten names yourself now throws the same "built-in,
+cannot be registered" error `{int}` already gives. `Samples~/UnityParameterTypes` is removed -
+fully subsumed, since every type it registered is now built-in. Verified on both runtimes per ADR
+0001 (Mono 495/495, CoreCLR 499/499 EditMode tests green). Design doc:
+`docs/superpowers/specs/2026-11-26-unity-parameter-types-as-builtins-design.md`. Plan:
+`docs/superpowers/plans/2026-11-26-unity-parameter-types-as-builtins.md`. ADR:
+`docs/adr/0037-unity-value-types-as-built-in-parameter-types.md`.
