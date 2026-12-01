@@ -644,6 +644,167 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
             finally { File.Delete(tempPath); }
         }
 
+        [Test]
+        public void CreateGUI_PopulatesParsedFeatureCache_ForDiscoveredFiles()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { tempPath };
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                Assert.IsTrue(window.ParsedFeatureCache.ContainsKey(tempPath));
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void CreateGUI_NoFilterSet_NoNodeFullyExcluded()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { tempPath };
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                var fileNode = window.CurrentTreeRoots[0].data;
+                Assert.IsFalse(fileNode.FullyExcluded);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void CreateGUI_PersistedFilterSet_FileFullyExcluded_NodeFlagTrueAfterCreateGUI()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { tempPath };
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => "@smoke";
+                window.PersistExpression = v => { };
+                window.CreateGUI();
+
+                Assert.IsTrue(window.CurrentTreeRoots[0].data.FullyExcluded);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void RefreshTree_UpdatedFileContent_RecomputesFlags()
+        {
+            PickleTagFilter.Expression = "@smoke";
+            var tempPath = WriteTempFeature("Feature: X\n  @smoke\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { tempPath };
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+                Assert.IsFalse(window.CurrentTreeRoots[0].data.FullyExcluded);
+
+                File.WriteAllText(tempPath, "Feature: X\n  @other\n  Scenario: Y\n");
+                window.RefreshTree();
+
+                Assert.IsTrue(window.CurrentTreeRoots[0].data.FullyExcluded);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void RefreshTree_MalformedFile_OmittedFromCache_NodeFlagFalse()
+        {
+            PickleTagFilter.Expression = "@smoke";
+            var tempPath = WriteTempFeature("Feature\nSscenario ::: not gherkin\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { tempPath };
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+
+                Assert.IsFalse(window.ParsedFeatureCache.ContainsKey(tempPath));
+                Assert.IsFalse(window.CurrentTreeRoots[0].data.FullyExcluded);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void ApplyTagFilterExpression_ChangingFilter_RecomputesFlags_WithoutReparsing()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { tempPath };
+                var resolveCalls = 0;
+                window.ResolveAbsolutePath = p => { resolveCalls++; return p; };
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+                var callsAfterCreateGui = resolveCalls;
+                Assert.IsFalse(window.CurrentTreeRoots[0].data.FullyExcluded);
+
+                window.ApplyTagFilterExpression("@smoke");
+
+                Assert.IsTrue(window.CurrentTreeRoots[0].data.FullyExcluded);
+                Assert.AreEqual(callsAfterCreateGui, resolveCalls,
+                    "Changing the filter must reuse the cached parsed features, not re-resolve/re-parse files.");
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void ApplyTagFilterExpression_ClearedFilter_ResetsAllNodeFlagsToFalse()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { tempPath };
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+                window.ApplyTagFilterExpression("@smoke");
+                Assert.IsTrue(window.CurrentTreeRoots[0].data.FullyExcluded);
+
+                window.ApplyTagFilterExpression("");
+
+                Assert.IsFalse(window.CurrentTreeRoots[0].data.FullyExcluded);
+            }
+            finally { File.Delete(tempPath); }
+        }
+
+        [Test]
+        public void ApplyTagFilterExpression_InvalidExpression_NodeFlagsUnchanged()
+        {
+            var tempPath = WriteTempFeature("Feature: X\n  Scenario: Y\n");
+            try
+            {
+                var window = CreateWindow();
+                window.DiscoverFeatureFiles = () => new[] { tempPath };
+                window.ResolveAbsolutePath = p => p;
+                window.ReadPersistedExpression = () => null;
+                window.CreateGUI();
+                window.ApplyTagFilterExpression("@smoke");
+                Assert.IsTrue(window.CurrentTreeRoots[0].data.FullyExcluded);
+
+                window.ApplyTagFilterExpression("@smoke and");
+
+                Assert.IsTrue(window.CurrentTreeRoots[0].data.FullyExcluded,
+                    "An invalid expression must never change the active filter, so flags computed from the old filter must stand.");
+            }
+            finally { File.Delete(tempPath); }
+        }
+
         // Clickable.Invoke(EventBase) is `protected` on this Unity version (it was public in the plan's
         // assumed version), so the brief's exact `button.clickable.Invoke(null)` call doesn't compile here.
         // Reflection is used to invoke that same protected method, which is otherwise exactly the call
