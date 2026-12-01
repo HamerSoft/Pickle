@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace HamerSoft.Pickle.Editor.Tooling
 {
     public enum AgentDocsMergeStatus
@@ -30,29 +28,46 @@ namespace HamerSoft.Pickle.Editor.Tooling
         public const string BeginMarker = "<!-- BEGIN PICKLE AGENTS SECTION -->";
         public const string EndMarker = "<!-- END PICKLE AGENTS SECTION -->";
 
-        private static readonly Regex BlockPattern = new Regex(
-            Regex.Escape(BeginMarker) + ".*?" + Regex.Escape(EndMarker),
-            RegexOptions.Singleline);
-
         public static AgentDocsMergeResult Merge(string existingContent, string sectionBody)
         {
             existingContent ??= string.Empty;
             var block = $"{BeginMarker}\n{sectionBody}\n{EndMarker}\n";
-            var matches = BlockPattern.Matches(existingContent);
 
-            if (matches.Count == 0)
+            var beginCount = CountOccurrences(existingContent, BeginMarker);
+            var endCount = CountOccurrences(existingContent, EndMarker);
+
+            if (beginCount == 0 && endCount == 0)
             {
                 var content = existingContent.Length == 0 ? block : existingContent + "\n" + block;
                 return new AgentDocsMergeResult(content, AgentDocsMergeStatus.Created);
             }
 
-            if (matches.Count > 1)
+            // Anything other than exactly one well-formed BEGIN..END pair (a lone orphan marker, more
+            // than one of either, or END appearing before BEGIN) is ambiguous - never guessed at,
+            // since guessing here risks silently deleting whatever sits between two markers that
+            // don't actually belong to the same block.
+            var beginIndex = existingContent.IndexOf(BeginMarker, System.StringComparison.Ordinal);
+            var endIndex = existingContent.IndexOf(EndMarker, System.StringComparison.Ordinal);
+            if (beginCount != 1 || endCount != 1 || endIndex < beginIndex)
                 return new AgentDocsMergeResult(existingContent, AgentDocsMergeStatus.Ambiguous);
 
-            var match = matches[0];
-            var updated = existingContent.Substring(0, match.Index) + block.TrimEnd('\n') +
-                          existingContent.Substring(match.Index + match.Length);
+            var spanLength = endIndex + EndMarker.Length - beginIndex;
+            var updated = existingContent.Substring(0, beginIndex) + block.TrimEnd('\n') +
+                          existingContent.Substring(beginIndex + spanLength);
             return new AgentDocsMergeResult(updated, AgentDocsMergeStatus.Updated);
+        }
+
+        private static int CountOccurrences(string text, string marker)
+        {
+            var count = 0;
+            var index = 0;
+            while ((index = text.IndexOf(marker, index, System.StringComparison.Ordinal)) != -1)
+            {
+                count++;
+                index += marker.Length;
+            }
+
+            return count;
         }
     }
 }

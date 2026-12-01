@@ -39,14 +39,20 @@ such block is found. No marker string literal is documented anywhere to copy.
   automated test (`AgentsSectionBody_IsVendorNeutral`) guards this mechanically rather than by
   review alone.
 - Idempotency (`Editor/Tooling/AgentDocsMerge.cs`) uses a literal HTML-comment marker pair,
-  `<!-- BEGIN PICKLE AGENTS SECTION -->` / `<!-- END PICKLE AGENTS SECTION -->`, matched with a
-  singleline regex over the whole file. Zero existing blocks appends a freshly wrapped block
-  (creating the file if it doesn't exist); exactly one existing block is replaced in place,
-  byte-for-byte preserving everything outside it; two or more existing blocks is reported as
-  ambiguous and the file is left completely untouched rather than guessing which one to replace -
-  the same "detect one, strip it, bail if more than one" shape the `unity skill install` Codex
-  precedent describes, since no public marker literal from that closed-source tool was available
-  to copy directly.
+  `<!-- BEGIN PICKLE AGENTS SECTION -->` / `<!-- END PICKLE AGENTS SECTION -->`, counted
+  independently (not matched as a single BEGIN..END regex span) so a lone orphan marker can't be
+  mistaken for "no block present." Zero of either marker appends a freshly wrapped block (creating
+  the file if it doesn't exist). Exactly one BEGIN and one END, with BEGIN before END, is replaced
+  in place, byte-for-byte preserving everything outside that span. Anything else - a lone orphan
+  marker, two or more of either, or END appearing before BEGIN - is reported as ambiguous and the
+  file is left completely untouched rather than guessing which span to replace. An early version
+  matched `BEGIN.*?END` as one lazy regex span instead of counting independently: it treated a lone
+  orphan BEGIN (no matching END) as "no block," appended a fresh block after it, and then on the
+  *next* run that lazy match spanned from the orphan BEGIN through the new block's END as a single
+  "existing block" - silently deleting everything the user had written in between. Counting BEGIN
+  and END occurrences independently closes that gap. This is the same "detect one, strip it, bail
+  if more than one" shape the `unity skill install` Codex precedent describes, since no public
+  marker literal from that closed-source tool was available to copy directly.
 - The logic is split into three layers purely for testability, mirroring `PickleDryRun`/`DryRunMenu`'s
   split between logic and its menu entry point: `AgentDocsMerge` (pure string logic, no file I/O),
   `AgentDocsWriter` (file I/O over explicit paths, so tests use real temp directories instead of

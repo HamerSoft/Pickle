@@ -21,8 +21,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
             var result = AgentDocsMerge.Merge(existing, "Hello.");
 
             Assert.AreEqual(AgentDocsMergeStatus.Created, result.Status);
-            StringAssert.StartsWith(existing, result.Content);
-            StringAssert.Contains(AgentDocsMerge.BeginMarker, result.Content);
+            Assert.AreEqual($"{existing}\n{AgentDocsMerge.BeginMarker}\nHello.\n{AgentDocsMerge.EndMarker}\n", result.Content);
         }
 
         [Test]
@@ -32,16 +31,47 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
             var result = AgentDocsMerge.Merge(existing, "New body.");
 
             Assert.AreEqual(AgentDocsMergeStatus.Updated, result.Status);
-            StringAssert.Contains("# Before", result.Content);
-            StringAssert.Contains("# After", result.Content);
-            StringAssert.Contains("New body.", result.Content);
-            StringAssert.DoesNotContain("Old body.", result.Content);
+            Assert.AreEqual($"# Before\n\n{AgentDocsMerge.BeginMarker}\nNew body.\n{AgentDocsMerge.EndMarker}\n\n# After\n", result.Content);
         }
 
         [Test]
         public void Merge_TwoExistingBlocks_IsAmbiguous_LeavesContentUnchanged()
         {
             var existing = $"{AgentDocsMerge.BeginMarker}\nA\n{AgentDocsMerge.EndMarker}\n{AgentDocsMerge.BeginMarker}\nB\n{AgentDocsMerge.EndMarker}\n";
+            var result = AgentDocsMerge.Merge(existing, "New body.");
+
+            Assert.AreEqual(AgentDocsMergeStatus.Ambiguous, result.Status);
+            Assert.AreEqual(existing, result.Content);
+        }
+
+        [Test]
+        public void Merge_OrphanBeginMarkerWithNoEndMarker_IsAmbiguous_LeavesContentUnchanged()
+        {
+            // A lone BEGIN with no END must never be treated as "no block present" - appending a
+            // fresh block after it would make the *next* run's lazy BEGIN..END match span from this
+            // orphan BEGIN through the new block's END, silently deleting everything between them
+            // (including any of the user's own unrelated content).
+            var existing = $"# Proj\n\n{AgentDocsMerge.BeginMarker}\norphan, no matching end\n";
+            var result = AgentDocsMerge.Merge(existing, "New body.");
+
+            Assert.AreEqual(AgentDocsMergeStatus.Ambiguous, result.Status);
+            Assert.AreEqual(existing, result.Content);
+        }
+
+        [Test]
+        public void Merge_OrphanEndMarkerWithNoBeginMarker_IsAmbiguous_LeavesContentUnchanged()
+        {
+            var existing = $"# Proj\n\norphan, no matching begin\n{AgentDocsMerge.EndMarker}\n";
+            var result = AgentDocsMerge.Merge(existing, "New body.");
+
+            Assert.AreEqual(AgentDocsMergeStatus.Ambiguous, result.Status);
+            Assert.AreEqual(existing, result.Content);
+        }
+
+        [Test]
+        public void Merge_EndMarkerBeforeBeginMarker_IsAmbiguous_LeavesContentUnchanged()
+        {
+            var existing = $"{AgentDocsMerge.EndMarker}\n...\n{AgentDocsMerge.BeginMarker}\n";
             var result = AgentDocsMerge.Merge(existing, "New body.");
 
             Assert.AreEqual(AgentDocsMergeStatus.Ambiguous, result.Status);

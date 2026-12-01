@@ -68,9 +68,9 @@ ordered with `Order` (ascending, ties keep discovery order).
 
 Step classes receive dependencies through constructor injection from a fresh, scenario-scoped DI
 container - two step classes in the same scenario that both take the same custom type in their
-constructor get the same instance. A `[BeforeFeature]`/`[BeforeTestRun]` hook can `Register` an
-instance into a feature- or run-scoped container to share it across every scenario in a feature,
-or every scenario in the whole run, respectively.
+constructor get the same instance. A hook class that constructor-injects a `FeatureContainer`/
+`RunContainer` can `Register` an instance into it to share that instance across every scenario in
+a feature, or every scenario in the whole run, respectively.
 
 ### Checking everything resolves, without running it
 
@@ -162,16 +162,20 @@ Register a custom Cucumber Expression parameter type one of two ways:
   exactly one `string` parameter, non-`void` return:
 
   ```csharp
-  [ParameterType(""color"", @""red|green|blue"")]
-  public static Color ParseColor(string raw) => raw == ""red"" ? Color.red : Color.green;
+  [ParameterType(""swatch"", @""red|green|blue"")]
+  public static Color ParseSwatch(string raw) => raw == ""red"" ? Color.red : Color.green;
   ```
 
 - **Direct call**, e.g. from `[InitializeOnLoadMethod]` (must run before the first scenario,
   since patterns compile lazily on first read):
 
   ```csharp
-  ParameterTypes.Register<Color>(""color"", @""red|green|blue"", raw => ParseColor(raw));
+  ParameterTypes.Register<Color>(""swatch"", @""red|green|blue"", raw => ParseSwatch(raw));
   ```
+
+  (Pick a name that isn't already a built-in - see `references/parameter-types.md`'s Reserved
+  names section. Pickle already ships `{color}` for hex colors; `swatch` here is just an example
+  of registering your own distinct parameter type.)
 
 Registering a built-in name (any of the ones in `references/parameter-types.md`) throws/logs a
 conflict; re-registering the exact same `(name, pattern, converter)` is an idempotent no-op. A
@@ -202,9 +206,11 @@ public void GivenTheQuestLogContains(List<InventoryItem> items) { ... }   // aut
 public void GivenTheSettingsAre(QuestSettings settings) { ... }           // auto plain-class binding
 ```
 
-A closed `List<T>` always auto-binds; a plain class auto-binds if it's non-abstract with a usable
-parameterless constructor or at least one settable public property. Bare value types/enums do
-not auto-bind as a trailing table parameter (call `table.ToObject<T>()` manually for those).
+A closed `List<T>` always auto-binds; a plain class or struct auto-binds if it's non-abstract with
+a usable parameterless constructor or at least one settable public property. A bare primitive or
+enum isn't eligible either way, automatic or manual: `ToObject<T>`/`ToList<T>` match table
+keys/headers to *properties* on `T`, and a primitive or enum has no properties - there's nothing
+for Pickle to bind onto it.
 
 A doc string binds to a plain `string` trailing parameter by default. Declare a `PickleDocString`
 instead to also get its media type (the `json` in a fenced doc string opened with ```json):
@@ -280,18 +286,26 @@ public class BroadCoverageArrangeSteps
     public BroadCoverageArrangeSteps(BroadCoverageContext context) => m_Context = context;
 }
 
-// Feature-scoped: cache something expensive across every scenario in one .feature file.
+// Feature-scoped: cache something expensive across every scenario in one .feature file. Hook
+// methods take no parameters of their own - constructor-inject the container instead, the same
+// way a step class takes any other dependency.
 public class SceneLoadHooks
 {
+    readonly FeatureContainer m_Feature;
+    public SceneLoadHooks(FeatureContainer feature) => m_Feature = feature;
+
     [BeforeFeature(""slow"")]
-    public void CacheSceneLoad(FeatureContainer feature) => feature.Register(new ExpensiveSceneHandle());
+    public void CacheSceneLoad() => m_Feature.Register(new ExpensiveSceneHandle());
 }
 
-// Run-scoped: set something up once for the whole test run.
+// Run-scoped: set something up once for the whole test run - same constructor-injection shape.
 public class SuiteSetup
 {
+    readonly RunContainer m_Run;
+    public SuiteSetup(RunContainer run) => m_Run = run;
+
     [BeforeTestRun]
-    public void StartServer(RunContainer run) => run.Register(new TestServer());
+    public void StartServer() => m_Run.Register(new TestServer());
 }
 ```
 

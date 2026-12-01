@@ -38,11 +38,12 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
         {
             Directory.CreateDirectory(m_TempDir);
             var path = Path.Combine(m_TempDir, "AGENTS.md");
-            File.WriteAllText(path, "# Notes\n\nDo not remove this.\n");
+            var existing = "# Notes\n\nDo not remove this.\n";
+            File.WriteAllText(path, existing);
 
             AgentDocsWriter.WriteAgentsSection(path, "Hello.");
 
-            StringAssert.Contains("Do not remove this.", File.ReadAllText(path));
+            Assert.AreEqual($"{existing}\n{AgentDocsMerge.BeginMarker}\nHello.\n{AgentDocsMerge.EndMarker}\n", File.ReadAllText(path));
         }
 
         [Test]
