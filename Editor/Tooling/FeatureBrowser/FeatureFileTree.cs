@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using HamerSoft.Pickle.Editor.Parsing;
 using UnityEngine.UIElements;
 
 namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
@@ -24,6 +25,11 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
         internal string AssetPath { get; }
 
         internal bool IsFile => AssetPath != null;
+
+        /// <summary>
+        /// True when the file is fully excluded by the active tag filter, or the folder has children and all of them are.
+        /// </summary>
+        internal bool FullyExcluded { get; set; }
     }
 
     /// <summary>
@@ -65,6 +71,42 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
 
             var nextId = 0;
             return ToItems(roots, ref nextId);
+        }
+
+        /// <summary>
+        /// Sets <see cref="FeatureFileTreeNode.FullyExcluded"/> on every node, bottom-up. A file is flagged from its
+        /// parsed feature (missing or unparsed files are not flagged); a folder is flagged only when it has children
+        /// and every child is flagged.
+        /// </summary>
+        internal static void ApplyExclusionFlags(IReadOnlyList<TreeViewItemData<FeatureFileTreeNode>> roots,
+            IReadOnlyDictionary<string, PickleFeature> parsedFeatures)
+        {
+            foreach (var root in roots)
+            {
+                Apply(root, parsedFeatures);
+            }
+        }
+
+        private static bool Apply(TreeViewItemData<FeatureFileTreeNode> item,
+            IReadOnlyDictionary<string, PickleFeature> parsedFeatures)
+        {
+            bool excluded;
+            if (item.data.IsFile)
+            {
+                excluded = parsedFeatures.TryGetValue(item.data.AssetPath, out var feature) &&
+                           FeatureExclusionChecker.IsFullyExcluded(feature);
+            }
+            else
+            {
+                // Materialize first: LINQ All() would stop at the first non-excluded child and leave the rest unflagged.
+                var childFlags = (item.children ?? Enumerable.Empty<TreeViewItemData<FeatureFileTreeNode>>())
+                    .Select(child => Apply(child, parsedFeatures))
+                    .ToList();
+                excluded = childFlags.Count > 0 && childFlags.All(flag => flag);
+            }
+
+            item.data.FullyExcluded = excluded;
+            return excluded;
         }
 
         private static List<TreeViewItemData<FeatureFileTreeNode>> ToItems(List<MutableNode> nodes, ref int nextId)
