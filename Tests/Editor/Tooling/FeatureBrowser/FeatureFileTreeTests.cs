@@ -186,6 +186,27 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling.FeatureBrowser
                 Array.Empty<TreeViewItemData<FeatureFileTreeNode>>(), new Dictionary<string, PickleFeature>()));
         }
 
+        [Test]
+        public void ApplyExclusionFlags_MalformedActiveFilterExpression_DoesNotThrow_FlagsResetToFalse()
+        {
+            // PickleTagFilter.Matches parses the active expression lazily; a malformed expression (e.g. from
+            // a bad PICKLE_TAG_FILTER environment variable, which this static field mirrors) surfaces here
+            // as a PickleTagExpressionException on any file that has scenarios. Since the expression is
+            // global, this is deterministic for the whole pass, so this must fail open - "nothing excluded"
+            // for every node - rather than letting the exception escape and leave a partially-flagged tree.
+            PickleTagFilter.Expression = "@keep and";
+            var roots = FeatureFileTree.Build(new[] { "Assets/A/One.feature" });
+            var cache = new Dictionary<string, PickleFeature> { ["Assets/A/One.feature"] = ExcludedFeature() };
+
+            Assert.DoesNotThrow(() => FeatureFileTree.ApplyExclusionFlags(roots, cache));
+
+            var folderA = roots[0].children.First(c => c.data.Name == "A");
+            var fileNode = folderA.children.First(c => c.data.Name == "One.feature");
+            Assert.IsFalse(roots[0].data.FullyExcluded);
+            Assert.IsFalse(folderA.data.FullyExcluded);
+            Assert.IsFalse(fileNode.data.FullyExcluded);
+        }
+
         private static IEnumerable<FeatureFileTreeNode> Flatten(IEnumerable<TreeViewItemData<FeatureFileTreeNode>> items)
         {
             foreach (var item in items)

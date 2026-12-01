@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using HamerSoft.Pickle.Editor.Execution;
 using HamerSoft.Pickle.Editor.Parsing;
 using UnityEngine.UIElements;
 
@@ -78,12 +79,40 @@ namespace HamerSoft.Pickle.Editor.Tooling.FeatureBrowser
         /// parsed feature (missing or unparsed files are not flagged); a folder is flagged only when it has children
         /// and every child is flagged.
         /// </summary>
+        /// <remarks>
+        /// <see cref="PickleTagFilter.Matches"/> parses the active filter expression lazily (it may come from the
+        /// <c>PICKLE_TAG_FILTER</c> environment variable, outside this method's control), so a malformed expression
+        /// can surface here as a <see cref="PickleTagExpressionException"/> on any file that has scenarios. Since the
+        /// expression is global, that exception is deterministic for the whole pass - every remaining file would
+        /// throw the same way - so on catch this treats the ENTIRE pass as "nothing excluded" (consistent with how
+        /// <see cref="FeatureFileBrowserWindow.OnFeatureFileSelected"/> already treats a malformed Gherkin document:
+        /// swallow it and fall back to an unannotated/unflagged view) rather than leaving a partially-flagged tree.
+        /// </remarks>
         internal static void ApplyExclusionFlags(IReadOnlyList<TreeViewItemData<FeatureFileTreeNode>> roots,
             IReadOnlyDictionary<string, PickleFeature> parsedFeatures)
         {
-            foreach (var root in roots)
+            try
             {
-                Apply(root, parsedFeatures);
+                foreach (var root in roots)
+                {
+                    Apply(root, parsedFeatures);
+                }
+            }
+            catch (PickleTagExpressionException)
+            {
+                ResetFlags(roots);
+            }
+        }
+
+        private static void ResetFlags(IReadOnlyList<TreeViewItemData<FeatureFileTreeNode>> items)
+        {
+            foreach (var item in items)
+            {
+                item.data.FullyExcluded = false;
+                if (item.children != null)
+                {
+                    ResetFlags(item.children.ToList());
+                }
             }
         }
 
