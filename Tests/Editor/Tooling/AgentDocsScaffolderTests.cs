@@ -3,7 +3,6 @@ using System.IO;
 using System.Text.RegularExpressions;
 using HamerSoft.Pickle.Editor.Tooling;
 using NUnit.Framework;
-using UnityEngine.TestTools;
 
 namespace HamerSoft.Pickle.Tests.Editor.Tooling
 {
@@ -47,15 +46,14 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
         }
 
         [Test]
-        public void ScaffoldInto_AmbiguousExistingAgentsMd_LogsErrorAndDoesNotModifyIt()
+        public void ScaffoldInto_AmbiguousExistingAgentsMd_ThrowsAndDoesNotModifyIt()
         {
             Directory.CreateDirectory(m_TempDir);
             var agentsMdPath = Path.Combine(m_TempDir, "AGENTS.md");
             var ambiguous = $"{AgentDocsMerge.BeginMarker}\nA\n{AgentDocsMerge.EndMarker}\n{AgentDocsMerge.BeginMarker}\nB\n{AgentDocsMerge.EndMarker}\n";
             File.WriteAllText(agentsMdPath, ambiguous);
 
-            LogAssert.Expect(UnityEngine.LogType.Error, new Regex(".*"));
-            AgentDocsScaffolder.ScaffoldInto(m_TempDir);
+            Assert.Throws<InvalidOperationException>(() => AgentDocsScaffolder.ScaffoldInto(m_TempDir));
 
             Assert.AreEqual(ambiguous, File.ReadAllText(agentsMdPath));
         }
