@@ -32,6 +32,10 @@ Runner tree next to your regular tests.
   statuses and any screenshots or files attached via `IStepContext`/`IScenarioContext.Attach`.
 - **A dry-run mode** (`Tools/HamerSoft/Pickle/Dry Run`, or `PickleDryRun.RunAll()` from CI) checks
   every step has a matching definition without running anything.
+- **Agent-facing docs** (`Tools/HamerSoft/Pickle/Scaffold Agent Docs`, or from the CLI:
+  `Unity -batchmode -quit -projectPath <path> -executeMethod HamerSoft.Pickle.Editor.Tooling.AgentDocsScaffolder.Scaffold`)
+  writes a vendor-neutral `AGENTS.md` section plus a Claude Code skill (`.claude/skills/pickle-bdd/`) into your
+  project, so a coding agent can write and run Pickle scenarios on its own.
 
 ## Requirements
 

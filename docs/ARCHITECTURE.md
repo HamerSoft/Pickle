@@ -305,6 +305,12 @@ parameterless `-executeMethod` entry point for CI): it parses every feature file
 `[GherkinSuite]` marker and matches each step against the step registry without running any scenario or hook,
 reporting undefined/ambiguous steps and parse failures (ADR 0030).
 
+`AgentDocsScaffolder` adds `Tools/HamerSoft/Pickle/Scaffold Agent Docs`, which calls `Scaffold()` (also the
+parameterless `-executeMethod` entry point for CLI/CI use): it writes a vendor-neutral `AGENTS.md` section and
+the `.claude/skills/pickle-bdd/` Claude Code skill into the consumer project, throwing if an existing
+`AGENTS.md`'s Pickle-managed block is ambiguous rather than letting a CLI/CI run report success while leaving
+it untouched (ADR 0038, ADR 0039).
+
 ## Key design decisions
 
 The full decision records - context, alternatives considered, and consequences - live in
