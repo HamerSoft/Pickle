@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.IO;
 
 namespace HamerSoft.Pickle.Editor.Tooling
@@ -21,15 +20,16 @@ namespace HamerSoft.Pickle.Editor.Tooling
             return result;
         }
 
-        public static void WriteSkillFiles(string skillRootDir, IReadOnlyDictionary<string, string> relativePathToContent)
+        public static void CopySkillFiles(string sourceDir, string destDir)
         {
-            Directory.CreateDirectory(skillRootDir);
+            Directory.CreateDirectory(destDir);
 
-            foreach (var entry in relativePathToContent)
+            foreach (var sourceFile in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
             {
-                var fullPath = Path.Combine(skillRootDir, entry.Key);
-                Directory.CreateDirectory(Path.GetDirectoryName(fullPath));
-                File.WriteAllText(fullPath, entry.Value);
+                var relativePath = sourceFile.Substring(sourceDir.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var destFile = Path.Combine(destDir, relativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(destFile));
+                File.Copy(sourceFile, destFile, overwrite: true);
             }
         }
     }

@@ -37,7 +37,7 @@ namespace HamerSoft.Pickle.Editor.Tooling
             Debug.Log($"Pickle: {(result.Status == AgentDocsMergeStatus.Created ? "created" : "updated")} the Pickle section in '{agentsMdPath}'.");
 
             var skillRoot = Path.Combine(projectRoot, ".claude", "skills", "pickle-bdd");
-            AgentDocsWriter.WriteSkillFiles(skillRoot, AgentDocsContent.SkillFiles);
+            AgentDocsWriter.CopySkillFiles(ResolveSkillTemplateSourceDir(), skillRoot);
             Debug.Log($"Pickle: wrote the Claude Code skill to '{skillRoot}'.");
         }
 

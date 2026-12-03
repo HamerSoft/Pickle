@@ -28,9 +28,27 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
             AgentDocsScaffolder.ScaffoldInto(m_TempDir);
 
             StringAssert.Contains(AgentDocsMerge.BeginMarker, File.ReadAllText(Path.Combine(m_TempDir, "AGENTS.md")));
+
+            var sourceDir = AgentDocsScaffolder.ResolveSkillTemplateSourceDir();
             var skillRoot = Path.Combine(m_TempDir, ".claude", "skills", "pickle-bdd");
-            foreach (var relativePath in AgentDocsContent.SkillFiles.Keys)
+            foreach (var sourceFile in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
+            {
+                var relativePath = sourceFile.Substring(sourceDir.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
                 Assert.IsTrue(File.Exists(Path.Combine(skillRoot, relativePath)), $"missing {relativePath}");
+            }
+        }
+
+        [Test]
+        public void ScaffoldInto_RunTwice_OverwritesSkillFilesWithCurrentContent()
+        {
+            Directory.CreateDirectory(m_TempDir);
+            var skillMdPath = Path.Combine(m_TempDir, ".claude", "skills", "pickle-bdd", "SKILL.md");
+
+            AgentDocsScaffolder.ScaffoldInto(m_TempDir);
+            File.WriteAllText(skillMdPath, "stale content a consumer should not keep seeing");
+            AgentDocsScaffolder.ScaffoldInto(m_TempDir);
+
+            StringAssert.DoesNotContain("stale content", File.ReadAllText(skillMdPath));
         }
 
         [Test]
