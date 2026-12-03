@@ -40,5 +40,14 @@ namespace HamerSoft.Pickle.Editor.Tooling
             AgentDocsWriter.WriteSkillFiles(skillRoot, AgentDocsContent.SkillFiles);
             Debug.Log($"Pickle: wrote the Claude Code skill to '{skillRoot}'.");
         }
+
+        internal static string ResolveSkillTemplateSourceDir()
+        {
+            var packageInfo = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(AgentDocsScaffolder).Assembly);
+            if (packageInfo == null)
+                throw new InvalidOperationException("Pickle: could not resolve the Pickle package's install path to locate the Claude Code skill template.");
+
+            return Path.Combine(packageInfo.resolvedPath, "ClaudeSkillTemplate~", "pickle-bdd");
+        }
     }
 }

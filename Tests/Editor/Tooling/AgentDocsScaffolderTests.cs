@@ -57,5 +57,14 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
 
             Assert.AreEqual(ambiguous, File.ReadAllText(agentsMdPath));
         }
+
+        [Test]
+        public void ResolveSkillTemplateSourceDir_ReturnsADirectoryContainingSkillMd()
+        {
+            var sourceDir = AgentDocsScaffolder.ResolveSkillTemplateSourceDir();
+
+            Assert.IsTrue(Directory.Exists(sourceDir), $"{sourceDir} does not exist");
+            Assert.IsTrue(File.Exists(Path.Combine(sourceDir, "SKILL.md")), "SKILL.md missing from resolved source dir");
+        }
     }
 }
