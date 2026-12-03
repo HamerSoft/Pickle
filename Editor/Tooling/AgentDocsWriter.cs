@@ -26,11 +26,30 @@ namespace HamerSoft.Pickle.Editor.Tooling
 
             foreach (var sourceFile in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
             {
-                var relativePath = sourceFile.Substring(sourceDir.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var relativePath = GetRelativePathWithForwardSlashes(sourceFile, sourceDir);
                 var destFile = Path.Combine(destDir, relativePath);
                 Directory.CreateDirectory(Path.GetDirectoryName(destFile));
-                File.Copy(sourceFile, destFile, overwrite: true);
+
+                // Plain read-then-write instead of File.Copy: File.Copy preserves the source
+                // file's attributes (including read-only), which would make the destination
+                // read-only too if the package was installed from a read-only cache - breaking
+                // a second scaffold run's overwrite. A fresh write is always a normal file.
+                File.WriteAllBytes(destFile, File.ReadAllBytes(sourceFile));
             }
+        }
+
+        /// <summary>
+        /// <paramref name="fullPath"/>'s path relative to <paramref name="rootDir"/>, with
+        /// <c>/</c> as the only separator regardless of platform - so the result is safe both to
+        /// feed back into <see cref="Path.Combine(string, string)"/> and to compare against a
+        /// forward-slash literal in a test, on any OS.
+        /// </summary>
+        internal static string GetRelativePathWithForwardSlashes(string fullPath, string rootDir)
+        {
+            return fullPath.Substring(rootDir.Length)
+                .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Replace(Path.DirectorySeparatorChar, '/')
+                .Replace(Path.AltDirectorySeparatorChar, '/');
         }
     }
 }

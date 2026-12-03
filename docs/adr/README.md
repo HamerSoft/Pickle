@@ -56,6 +56,6 @@ kind of record and don't belong here.
 | [0035](0035-unity-parameter-type-recipes.md) | Unity value-type Cucumber Expression parameter type recipes | Partially superseded by [0037](0037-unity-value-types-as-built-in-parameter-types.md) |
 | [0036](0036-unity-parameter-types-as-a-sample.md) | Ship Unity parameter types as an importable sample, registered via ParameterTypes.Register<T> | Superseded by [0037](0037-unity-value-types-as-built-in-parameter-types.md) |
 | [0037](0037-unity-value-types-as-built-in-parameter-types.md) | Unity value types are true built-in Cucumber Expression parameter types | Accepted |
-| [0038](0038-scaffold-agent-docs-and-claude-code-skill.md) | Scaffold agent-facing docs and a Claude Code skill into consumer projects | Accepted |
+| [0038](0038-scaffold-agent-docs-and-claude-code-skill.md) | Scaffold agent-facing docs and a Claude Code skill into consumer projects | Partially superseded by [0040](0040-skill-template-files-on-disk.md) |
 | [0039](0039-scaffold-agent-docs-cli-entry-point.md) | Make Scaffold Agent Docs CLI-invocable; throw on ambiguous AGENTS.md instead of logging | Accepted |
 | [0040](0040-skill-template-files-on-disk.md) | Move the Claude Code skill's content from C# strings to real `.md` files on disk | Accepted |

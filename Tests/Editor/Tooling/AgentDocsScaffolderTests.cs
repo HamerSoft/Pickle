@@ -33,7 +33,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
             var skillRoot = Path.Combine(m_TempDir, ".claude", "skills", "pickle-bdd");
             foreach (var sourceFile in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
             {
-                var relativePath = sourceFile.Substring(sourceDir.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var relativePath = AgentDocsWriter.GetRelativePathWithForwardSlashes(sourceFile, sourceDir);
                 Assert.IsTrue(File.Exists(Path.Combine(skillRoot, relativePath)), $"missing {relativePath}");
             }
         }

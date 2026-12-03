@@ -1,9 +1,10 @@
 namespace HamerSoft.Pickle.Editor.Tooling
 {
     /// <summary>
-    /// The actual markdown content <see cref="AgentDocsScaffolder"/> writes into a consumer
-    /// project: a tool-neutral <c>AGENTS.md</c> section, plus a Claude Code skill with the same
-    /// content and Claude-specific triggers/progressive disclosure.
+    /// The tool-neutral <c>AGENTS.md</c> section body <see cref="AgentDocsScaffolder"/> writes
+    /// into a consumer project. The Claude Code skill's content no longer lives here - it ships
+    /// as real markdown files under <c>ClaudeSkillTemplate~/pickle-bdd/</c> and is copied by
+    /// <see cref="AgentDocsWriter.CopySkillFiles"/> instead (see ADR 0040).
     /// </summary>
     public static class AgentDocsContent
     {

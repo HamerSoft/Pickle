@@ -15,7 +15,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
         {
             var sourceDir = AgentDocsScaffolder.ResolveSkillTemplateSourceDir();
             var relativePaths = Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories)
-                .Select(f => f.Substring(sourceDir.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                .Select(f => AgentDocsWriter.GetRelativePathWithForwardSlashes(f, sourceDir));
 
             CollectionAssert.AreEquivalent(
                 new[] { "SKILL.md", "references/step-definitions.md", "references/hooks-and-dependency-injection.md", "references/parameter-types.md" },
