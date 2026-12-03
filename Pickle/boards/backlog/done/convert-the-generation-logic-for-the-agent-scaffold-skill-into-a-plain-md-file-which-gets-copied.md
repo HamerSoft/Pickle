@@ -5,4 +5,3 @@ title: convert the generation logic for the agent scaffold skill into a plain md
 ## Behaviour
 
 ## Open Questions
-
