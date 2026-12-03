@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
 using HamerSoft.Pickle.Editor.Tooling;
@@ -74,18 +73,34 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
         }
 
         [Test]
-        public void WriteSkillFiles_CreatesNestedDirectoriesAndFiles()
+        public void CopySkillFiles_CreatesNestedDirectoriesAndFiles()
         {
-            var root = Path.Combine(m_TempDir, "pickle-bdd");
+            var sourceDir = Path.Combine(m_TempDir, "source");
+            Directory.CreateDirectory(Path.Combine(sourceDir, "references"));
+            File.WriteAllText(Path.Combine(sourceDir, "SKILL.md"), "skill body");
+            File.WriteAllText(Path.Combine(sourceDir, "references", "hooks-and-dependency-injection.md"), "ref body");
+            var destDir = Path.Combine(m_TempDir, "pickle-bdd");
 
-            AgentDocsWriter.WriteSkillFiles(root, new Dictionary<string, string>
-            {
-                ["SKILL.md"] = "skill body",
-                ["references/hooks-and-dependency-injection.md"] = "ref body",
-            });
+            AgentDocsWriter.CopySkillFiles(sourceDir, destDir);
 
-            Assert.AreEqual("skill body", File.ReadAllText(Path.Combine(root, "SKILL.md")));
-            Assert.AreEqual("ref body", File.ReadAllText(Path.Combine(root, "references", "hooks-and-dependency-injection.md")));
+            Assert.AreEqual("skill body", File.ReadAllText(Path.Combine(destDir, "SKILL.md")));
+            Assert.AreEqual("ref body", File.ReadAllText(Path.Combine(destDir, "references", "hooks-and-dependency-injection.md")));
+        }
+
+        [Test]
+        public void CopySkillFiles_RunTwice_OverwritesDestinationFileWithCurrentSourceContent()
+        {
+            var sourceDir = Path.Combine(m_TempDir, "source");
+            Directory.CreateDirectory(sourceDir);
+            var sourceFile = Path.Combine(sourceDir, "SKILL.md");
+            File.WriteAllText(sourceFile, "original body");
+            var destDir = Path.Combine(m_TempDir, "pickle-bdd");
+
+            AgentDocsWriter.CopySkillFiles(sourceDir, destDir);
+            File.WriteAllText(sourceFile, "updated body");
+            AgentDocsWriter.CopySkillFiles(sourceDir, destDir);
+
+            Assert.AreEqual("updated body", File.ReadAllText(Path.Combine(destDir, "SKILL.md")));
         }
     }
 }

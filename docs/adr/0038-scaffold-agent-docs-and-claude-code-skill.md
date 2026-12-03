@@ -1,6 +1,6 @@
 # 0038. Scaffold agent-facing docs and a Claude Code skill into consumer projects
 
-**Status:** Accepted
+**Status:** Partially superseded by [0040](0040-skill-template-files-on-disk.md) (only the "`AgentDocsContent` is the single place to update when Pickle's agent-facing guidance needs to change" consequence, as it applies to the Claude Code skill - the skill's content now lives as real `.md` files under `ClaudeSkillTemplate~/pickle-bdd/` instead of `AgentDocsContent`; the `AGENTS.md` section and the rest of this decision are unchanged and still Accepted)
 **Date:** 2026-12-01
 
 ## Context
