@@ -26,12 +26,21 @@ Runner tree next to your regular tests.
   state via constructor injection within a scenario, without leaking into the next one.
 - **Cucumber Expressions or raw regex**, your choice, per step pattern.
 - **Scenario Outlines**, `Background:`, `Rule:`, data tables, and doc-strings are all supported.
+- **`[PickleDisabled("reason")]`** takes a step or hook method — or every one on a class — out of
+  service everywhere, with a mandatory reason; a step that would have matched it reports why
+  instead of a bare "missing step".
 - **A plain-text report** (`<project>/Logs/pickle-report.txt`) is written alongside Unity's own
   editor log on every run, plus a self-contained HTML report (`pickle-report.html`) and a Cucumber
   Messages-style NDJSON stream (`pickle-report.ndjson`), with per-step Passed/Failed/Skipped/Undefined
   statuses and any screenshots or files attached via `IStepContext`/`IScenarioContext.Attach`.
 - **A dry-run mode** (`Tools/HamerSoft/Pickle/Dry Run`, or `PickleDryRun.RunAll()` from CI) checks
   every step has a matching definition without running anything.
+- **A Feature File Browser** (`Tools/HamerSoft/Pickle/Feature File Browser`) lists every `.feature`
+  file in a folder tree, previews the selected one with Gherkin keyword highlighting, and refreshes
+  itself as files change on disk. Its Edit/Show-in-Explorer/Neovim buttons open the selected file,
+  and a tag filter field lets you set the same `TagExpression` CI reads from `PICKLE_TAG_FILTER` —
+  excluded scenarios dim in both the tree and the preview, and the change takes effect the next time
+  the Test Runner rebuilds its test list.
 - **Agent-facing docs** (`Tools/HamerSoft/Pickle/Scaffold Agent Docs`, or from the CLI:
   `Unity -batchmode -quit -projectPath <path> -executeMethod HamerSoft.Pickle.Editor.Tooling.AgentDocsScaffolder.Scaffold`)
   writes a vendor-neutral `AGENTS.md` section plus a Claude Code skill (`.claude/skills/pickle-bdd/`) into your

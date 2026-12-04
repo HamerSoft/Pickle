@@ -4,12 +4,12 @@ using System.Collections.Generic;
 namespace HamerSoft.Pickle.Editor.Execution
 {
     /// <summary>
-    /// A CI/CLI-only scenario filter: a single <see cref="TagExpression"/> string, set via the
-    /// <c>PICKLE_TAG_FILTER</c> environment variable or programmatically, consulted once per scenario at
-    /// suite-build time by <see cref="GherkinSuiteAttribute"/>. A non-matching scenario is excluded from the
-    /// generated fixture entirely - not <c>[Ignore]</c>d, not shown greyed-out, simply never built. There is
-    /// deliberately no Editor UI for this yet - see the board card
-    /// <c>expose-tag-expressions-in-the-feature-file-browser-test-runner-ui</c>.
+    /// A scenario filter: a single <see cref="TagExpression"/> string, set via the
+    /// <c>PICKLE_TAG_FILTER</c> environment variable, programmatically, or from the Feature File Browser's
+    /// tag filter field, consulted once per scenario at suite-build time by <see cref="GherkinSuiteAttribute"/>.
+    /// A non-matching scenario is excluded from the generated fixture entirely - not <c>[Ignore]</c>d, not shown
+    /// greyed-out, simply never built. Setting it from the Editor only takes effect the next time the Test
+    /// Runner rebuilds its test list (e.g. after a recompile).
     /// </summary>
     public static class PickleTagFilter
     {

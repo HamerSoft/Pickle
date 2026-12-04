@@ -311,6 +311,19 @@ the `.claude/skills/pickle-bdd/` Claude Code skill into the consumer project, th
 `AGENTS.md`'s Pickle-managed block is ambiguous rather than letting a CLI/CI run report success while leaving
 it untouched (ADR 0038, ADR 0039).
 
+`FeatureFileBrowserWindow` (`Editor/Tooling/FeatureBrowser`) adds `Tools/HamerSoft/Pickle/Feature File Browser`:
+an `EditorWindow` that lists every `.feature` file in the project (`FeatureFileDiscovery`) in a folder tree
+(`FeatureFileTree`), rebuilt live when `FeatureFileChangeWatcher` observes an import of a changed/added/removed
+`.feature` file. Selecting a file parses it once (`FeatureParseCache`) and previews it with Gherkin keyword
+highlighting (`GherkinLineRenderer`); Edit opens it in the configured code editor, falling back to the OS
+default app when the editor declines a `.feature` extension it doesn't recognize, Show in Explorer reveals it
+on disk, and an optional Neovim button (shown only when `NvimSupport.IsAvailable`) launches it in a
+platform-appropriate terminal. A tag filter field writes straight through to `PickleTagFilter.Expression` (the
+same filter `PICKLE_TAG_FILTER` sets for CI) after validating it via `TagExpression.Parse`, persists the raw
+text via `EditorUserSettings` across Editor sessions, and — through `FeatureExclusionChecker`/
+`ScenarioFilterAnnotator` — dims excluded files in the tree and excluded scenario lines in the preview; the
+filter itself only takes effect for an actual test run the next time the Test Runner rebuilds its test list.
+
 ## Key design decisions
 
 The full decision records - context, alternatives considered, and consequences - live in
