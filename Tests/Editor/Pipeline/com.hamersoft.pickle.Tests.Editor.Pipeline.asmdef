@@ -13,7 +13,7 @@
     "overrideReferences": false,
     "precompiledReferences": ["nunit.framework.dll"],
     "autoReferenced": false,
-    "defineConstraints": ["PICKLE_PIPELINE"],
+    "defineConstraints": ["PICKLE_PIPELINE", "UNITY_INCLUDE_TESTS"],
     "versionDefines": [
         { "name": "com.unity.pipeline", "expression": "0.0.0", "define": "PICKLE_PIPELINE" }
     ],

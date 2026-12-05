@@ -111,9 +111,8 @@ jobs:
           cat > project/Packages/manifest.json <<'EOF'
           {
             "dependencies": {
-              "com.hamersoft.pickle": "file:../package",
-              "com.unity.pipeline": "1.0.1",
-              "com.unity.test-framework": "1.1.33"
+              "com.hamersoft.pickle": "file:../../package",
+              "com.unity.pipeline": "1.0.1"
             },
             "testables": ["com.hamersoft.pickle"]
           }
