@@ -16,6 +16,10 @@ Unity's native Test Framework. A `.feature` file's scenarios become real NUnit `
 `[UnityTest]` objects, discovered and run by Unity's own Test Runner - no custom runner, no
 separate results format. Works on both Mono and CoreCLR.
 
+When you add or change gameplay/player-facing behavior, add or update a `.feature` scenario
+covering it - the same way you'd add a unit test, even if nobody asked for BDD coverage by
+name.
+
 ### Writing a scenario
 
 1. Write a `.feature` file under a test assembly's folder, e.g.

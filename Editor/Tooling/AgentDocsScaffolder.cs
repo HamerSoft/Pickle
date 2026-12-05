@@ -8,8 +8,8 @@ namespace HamerSoft.Pickle.Editor.Tooling
     /// <summary>
     /// <c>Tools/HamerSoft/Pickle/Scaffold Agent Docs</c>: writes a vendor-neutral Pickle section
     /// into this project's root <c>AGENTS.md</c> (idempotently, via <see cref="AgentDocsMerge"/>),
-    /// plus a Claude Code skill with the same content and Claude-specific triggers/progressive
-    /// disclosure at <c>.claude/skills/pickle-bdd/</c>. Both outputs live outside <c>Assets/</c>,
+    /// plus every Claude Code skill under <c>ClaudeSkillTemplate~/</c> (e.g. <c>pickle-bdd</c>) copied
+    /// to <c>.claude/skills/&lt;skill-name&gt;/</c>. Both outputs live outside <c>Assets/</c>,
     /// so neither needs an <see cref="AssetDatabase"/> import/refresh. <see cref="Scaffold"/> is
     /// also the <c>-executeMethod</c> entry point for CLI/CI use; an ambiguous existing
     /// <c>AGENTS.md</c> throws rather than only logging, so an unattended run fails instead of
@@ -28,11 +28,11 @@ namespace HamerSoft.Pickle.Editor.Tooling
 
         internal static void ScaffoldInto(string projectRoot)
         {
-            // Resolve the skill source dir first: it's a cheap, side-effect-free path lookup
+            // Resolve the skill templates root first: it's a cheap, side-effect-free path lookup
             // that can throw if the package can't be resolved. Doing this before touching
             // AGENTS.md means a failure here leaves the consumer project completely untouched,
             // instead of a half-done scaffold that already rewrote AGENTS.md.
-            var skillSourceDir = ResolveSkillTemplateSourceDir();
+            var skillTemplatesRoot = ResolveSkillTemplatesRoot();
 
             var agentsMdPath = Path.Combine(projectRoot, "AGENTS.md");
             var result = AgentDocsWriter.WriteAgentsSection(agentsMdPath, AgentDocsContent.AgentsSectionBody);
@@ -42,18 +42,21 @@ namespace HamerSoft.Pickle.Editor.Tooling
 
             Debug.Log($"Pickle: {(result.Status == AgentDocsMergeStatus.Created ? "created" : "updated")} the Pickle section in '{agentsMdPath}'.");
 
-            var skillRoot = Path.Combine(projectRoot, ".claude", "skills", "pickle-bdd");
-            AgentDocsWriter.CopySkillFiles(skillSourceDir, skillRoot);
-            Debug.Log($"Pickle: wrote the Claude Code skill to '{skillRoot}'.");
+            foreach (var skillSourceDir in Directory.GetDirectories(skillTemplatesRoot))
+            {
+                var skillRoot = Path.Combine(projectRoot, ".claude", "skills", Path.GetFileName(skillSourceDir));
+                AgentDocsWriter.CopySkillFiles(skillSourceDir, skillRoot);
+                Debug.Log($"Pickle: wrote the Claude Code skill to '{skillRoot}'.");
+            }
         }
 
-        internal static string ResolveSkillTemplateSourceDir()
+        internal static string ResolveSkillTemplatesRoot()
         {
             var packageInfo = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(AgentDocsScaffolder).Assembly);
             if (packageInfo == null)
-                throw new InvalidOperationException("Pickle: could not resolve the Pickle package's install path to locate the Claude Code skill template.");
+                throw new InvalidOperationException("Pickle: could not resolve the Pickle package's install path to locate the Claude Code skill templates.");
 
-            return Path.Combine(packageInfo.resolvedPath, "ClaudeSkillTemplate~", "pickle-bdd");
+            return Path.Combine(packageInfo.resolvedPath, "ClaudeSkillTemplate~");
         }
     }
 }

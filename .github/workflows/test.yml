@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 env:
-  UNITY_VERSION: 2022.3.16f1
+  UNITY_VERSION: 6000.4.11f1
 
 jobs:
   test-package:
@@ -88,3 +88,52 @@ jobs:
         with:
           name: Sample test results (playmode)
           path: ${{ steps.sample-tests.outputs.artifactsPath }}
+
+  # Best-effort, like test-sample above: the Pipeline-gated satellite asmdef (Editor/Pipeline/)
+  # needs com.unity.pipeline actually installed to compile at all, which packageMode's
+  # auto-generated manifest has no documented way to add. This job builds its own throwaway
+  # project instead, with a manifest listing both the checked-out package (as a local path
+  # dependency) and com.unity.pipeline from the registry, so the satellite asmdef - and the
+  # pickle_dry_run command inside it - actually compile and run here.
+  test-pipeline:
+    name: Test Pipeline CliCommand (editmode) [best-effort]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          path: package
+
+      - name: Build a throwaway project depending on the package and com.unity.pipeline
+        run: |
+          mkdir -p project/Packages
+          cat > project/Packages/manifest.json <<'EOF'
+          {
+            "dependencies": {
+              "com.hamersoft.pickle": "file:../../package",
+              "com.unity.pipeline": "1.0.1"
+            },
+            "testables": ["com.hamersoft.pickle"]
+          }
+          EOF
+
+      - uses: game-ci/unity-test-runner@v4
+        id: pipeline-tests
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: project
+          unityVersion: ${{ env.UNITY_VERSION }}
+          testMode: editmode
+          artifactsPath: pipeline-artifacts
+          checkName: Pipeline CliCommand results
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Test results (pipeline)
+          path: ${{ steps.pipeline-tests.outputs.artifactsPath }}

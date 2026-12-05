@@ -14,7 +14,5 @@
 		"CucumberExpressions.dll"
 	],
 	"autoReferenced": false,
-	"defineConstraints": [
-		"UNITY_INCLUDE_TESTS"
-	]
+	"defineConstraints": []
 }

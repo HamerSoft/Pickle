@@ -17,14 +17,12 @@ namespace HamerSoft.Pickle.Editor.Tooling
             var report = PickleDryRun.RunAll();
             if (report.Success)
             {
-                Debug.Log("Pickle dry run: every step resolves to a binding.");
+                Debug.Log(PickleDryRunReportFormatter.SuccessMessage);
                 return;
             }
 
             foreach (var f in report.Failures)
-                Debug.LogError(f.ScenarioName == null
-                    ? $"Pickle dry run: {f.FeatureName} failed to parse - {f.Exception.Message}"
-                    : $"Pickle dry run: {f.FeatureName} / {f.ScenarioName} / \"{f.StepText}\" - {f.Exception.Message}");
+                Debug.LogError(PickleDryRunReportFormatter.FormatFailure(f));
         }
     }
 }
