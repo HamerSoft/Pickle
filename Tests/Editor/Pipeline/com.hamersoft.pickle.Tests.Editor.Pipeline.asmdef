@@ -1,0 +1,20 @@
+{
+    "name": "com.hamersoft.pickle.Tests.Editor.Pipeline",
+    "rootNamespace": "",
+    "references": [
+        "com.hamersoft.pickle.Editor",
+        "com.hamersoft.pickle.Editor.Pipeline",
+        "Unity.Pipeline"
+    ],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": ["nunit.framework.dll"],
+    "autoReferenced": false,
+    "defineConstraints": ["PICKLE_PIPELINE"],
+    "versionDefines": [
+        { "name": "com.unity.pipeline", "expression": "0.0.0", "define": "PICKLE_PIPELINE" }
+    ],
+    "noEngineReferences": false
+}
