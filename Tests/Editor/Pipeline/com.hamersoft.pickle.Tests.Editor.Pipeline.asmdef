@@ -4,7 +4,8 @@
     "references": [
         "com.hamersoft.pickle.Editor",
         "com.hamersoft.pickle.Editor.Pipeline",
-        "Unity.Pipeline"
+        "Unity.Pipeline",
+        "Unity.Pipeline.Attributes"
     ],
     "includePlatforms": ["Editor"],
     "excludePlatforms": [],

@@ -3,7 +3,8 @@
     "rootNamespace": "",
     "references": [
         "com.hamersoft.pickle.Editor",
-        "Unity.Pipeline"
+        "Unity.Pipeline",
+        "Unity.Pipeline.Attributes"
     ],
     "includePlatforms": ["Editor"],
     "excludePlatforms": [],
