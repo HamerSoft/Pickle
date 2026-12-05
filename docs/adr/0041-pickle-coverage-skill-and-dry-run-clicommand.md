@@ -53,9 +53,9 @@ Two independent halves, matching the plan's own framing.
   (plus a parallel test asmdef, `Tests/Editor/Pipeline/com.hamersoft.pickle.Tests.Editor.Pipeline.asmdef`),
   references the main `com.hamersoft.pickle.Editor` asmdef plus `Unity.Pipeline` **and**
   `Unity.Pipeline.Attributes`. The second reference was not in the original plan - it surfaced
-  only once this task's live verification step actually compiled against an installed
-  `com.unity.pipeline` and found `CliCommandAttribute`/`MainThreadRequired` live in
-  `Unity.Pipeline.Attributes`, not transitively visible via `Unity.Pipeline` alone.
+  only once a live verification step actually compiled against an installed `com.unity.pipeline`
+  and found `CliCommandAttribute`/`MainThreadRequired` live in `Unity.Pipeline.Attributes`, not
+  transitively visible via `Unity.Pipeline` alone.
 - Both asmdefs are gated via `versionDefines` (generating a `PICKLE_PIPELINE` symbol from
   `com.unity.pipeline`'s presence) + `defineConstraints: ["PICKLE_PIPELINE"]` +
   `includePlatforms: ["Editor"]` - explicitly **not** `UNITY_INCLUDE_TESTS`. A same-session,
@@ -81,24 +81,24 @@ Two independent halves, matching the plan's own framing.
 - CI's pinned Unity version (`.github/workflows/test.yml`'s `env.UNITY_VERSION`) moved from
   `2022.3.16f1` to `6000.4.11f1`, a Unity 6.x build already installed locally, because
   `com.unity.pipeline` requires Unity 6.0+. Verified locally against that installed editor rather
-  than in GitHub Actions, since CI credits were exhausted this round.
+  than in GitHub Actions.
 - A new best-effort `test-pipeline` CI job was added (`continue-on-error: true`, mirroring the
   existing `test-sample` job's pattern), building its own throwaway project manifest - rather than
   `game-ci`'s `packageMode`, which has no documented way to add a second registry dependency -
   with both the checked-out package and `com.unity.pipeline` pinned at `"1.0.1"`, the real version
   a live `unity pipeline install` run resolved (not the plan's original placeholder guess of
-  `0.5.0-exp.1`). This job itself remains genuinely unverified in GitHub Actions (no credits this
-  round); the real proof this feature works is a live local run: a resident Unity `6000.4.11f1`
-  Editor, with `com.unity.pipeline` actually installed via `unity pipeline install`, answering
-  `unity command pickle_dry_run` with real `PickleDryRunReportFormatter`-formatted text, and
-  `PickleDryRunCommandTests` passing 2/2 for real against that live setup.
+  `0.5.0-exp.1`). This job itself remains unverified in GitHub Actions; the real proof this feature
+  works is a live local run: a resident Unity `6000.4.11f1` Editor, with `com.unity.pipeline`
+  actually installed via `unity pipeline install`, answering `unity command pickle_dry_run` with
+  real `PickleDryRunReportFormatter`-formatted text, and `PickleDryRunCommandTests` passing 2/2
+  for real against that live setup.
 
 ## Consequences
 
-- CI no longer directly tests against the package's declared Unity `2021.3` minimum
-  (`package.json`'s `"unity"` field is unchanged) - only against `6000.4.11f1`, the version this
-  change could actually be verified with locally. That's an accepted side effect, not a change to
-  the package's declared minimum-supported version for consumers.
+- CI's pin moved from `2022.3.16f1` to `6000.4.11f1`, the version this change could actually be
+  verified with locally. `package.json`'s declared Unity minimum, `"2021.3"`, was never directly
+  tested in CI before this change either, and remains untested now - this change didn't newly
+  cause that gap, it's pre-existing and unaffected either way.
 - The `test-pipeline` CI job is best-effort and non-blocking (`continue-on-error: true`) and has
   not yet run in GitHub Actions at all; its manifest (the `file:` path, the pinned
   `com.unity.pipeline` version) may need adjusting the first time it actually runs.
