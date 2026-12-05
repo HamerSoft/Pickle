@@ -31,3 +31,8 @@ code written now.
 - Revisit trigger: Spark leaving closed beta, or Unity/Google publishing any public API, CLI,
   or agent-integration docs for it - whichever comes first.
 - No action needed until one of those happens.
+
+## Comments
+
+<!-- Ruben Hamers -->
+we will close this as wont do since Unity Spark is a web-based solution. We cannot add this package to it anyways. We did add another feature to hook into the unity cli.
