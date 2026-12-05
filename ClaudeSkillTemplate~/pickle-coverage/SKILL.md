@@ -21,5 +21,8 @@ See the `pickle-bdd` skill for exact Gherkin/step syntax once you've decided to 
    definition before you run anything. If this command itself errors (for example, the Editor is
    in Safe Mode and the Pipeline server isn't up), don't retry it - fall through to step 3.
 3. Run the actual scenario(s) the normal way, alongside the rest of the suite:
-   `unity test <project> --filter "<ScenarioName>"`. This always works, with or without
-   `com.unity.pipeline` - Pickle scenarios are real NUnit tests.
+   `unity test <project> --filter "<ScenarioName>" --mode PlayMode` or `--mode EditMode`,
+   matching whichever test assembly the scenario's `.feature` file lives under - omitting
+   `--mode` can silently match zero tests if it defaults to the wrong mode, which looks like a
+   pass but isn't; zero matched tests is always a failure, never a pass. This always works, with
+   or without `com.unity.pipeline` - Pickle scenarios are real NUnit tests.

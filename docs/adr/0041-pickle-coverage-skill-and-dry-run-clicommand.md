@@ -60,9 +60,11 @@ Two independent halves, matching the plan's own framing.
   `com.unity.pipeline`'s presence) + `defineConstraints: ["PICKLE_PIPELINE"]` +
   `includePlatforms: ["Editor"]` - explicitly **not** `UNITY_INCLUDE_TESTS`. A same-session,
   unrelated-but-adjacent bug fix (commit `1daf795`, landed on this branch before this plan's
-  execution began) found that symbol is only ever set for an embedded package install, never for
-  a real consumer; using it here would have silently broken `pickle_dry_run` for every real
-  consumer, the exact failure mode that fix exists to prevent.
+  execution began) found that symbol is only set for an embedded package install or one a
+  consumer's manifest explicitly lists under `testables` - never for an ordinary, non-testable
+  real-world install, which is how most consumers use a package like this; using it here would
+  have silently broken `pickle_dry_run` for every such consumer, the exact failure mode that fix
+  exists to prevent.
 - `PickleDryRunCommand.Run()` (`Editor/Pipeline/PickleDryRunCommand.cs`) is a one-line
   `[CliCommand("pickle_dry_run", ...)]`-decorated wrapper:
   `PickleDryRunReportFormatter.FormatReport(PickleDryRun.RunAll())`.

@@ -32,6 +32,15 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
         }
 
         [Test]
+        public void PickleCoverageSkillMd_HasRequiredFrontmatter()
+        {
+            var skillMd = File.ReadAllText(Path.Combine(AgentDocsScaffolder.ResolveSkillTemplatesRoot(), "pickle-coverage", "SKILL.md"));
+            StringAssert.StartsWith("---", skillMd);
+            StringAssert.Contains("name: pickle-coverage", skillMd);
+            StringAssert.Contains("description:", skillMd);
+        }
+
+        [Test]
         public void AllSkillFiles_AreNonEmpty()
         {
             var sourceDir = Path.Combine(AgentDocsScaffolder.ResolveSkillTemplatesRoot(), "pickle-bdd");
