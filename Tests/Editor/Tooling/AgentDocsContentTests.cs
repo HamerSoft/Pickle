@@ -19,5 +19,11 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
             foreach (var topic in new[] { "GherkinSuite", "Cucumber Expression", "BeforeScenario", "Dry Run", "UNITY_PARAMETER_TYPES" })
                 StringAssert.Contains(topic, body);
         }
+
+        [Test]
+        public void AgentsSectionBody_StatesDefaultCoverageBehavior()
+        {
+            StringAssert.Contains("the same way you'd add a unit test", AgentDocsContent.AgentsSectionBody);
+        }
     }
 }
