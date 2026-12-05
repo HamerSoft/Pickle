@@ -29,12 +29,14 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
 
             StringAssert.Contains(AgentDocsMerge.BeginMarker, File.ReadAllText(Path.Combine(m_TempDir, "AGENTS.md")));
 
-            var sourceDir = AgentDocsScaffolder.ResolveSkillTemplateSourceDir();
-            var skillRoot = Path.Combine(m_TempDir, ".claude", "skills", "pickle-bdd");
-            foreach (var sourceFile in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
+            foreach (var skillDir in Directory.GetDirectories(AgentDocsScaffolder.ResolveSkillTemplatesRoot()))
             {
-                var relativePath = AgentDocsWriter.GetRelativePathWithForwardSlashes(sourceFile, sourceDir);
-                Assert.IsTrue(File.Exists(Path.Combine(skillRoot, relativePath)), $"missing {relativePath}");
+                var skillRoot = Path.Combine(m_TempDir, ".claude", "skills", Path.GetFileName(skillDir));
+                foreach (var sourceFile in Directory.GetFiles(skillDir, "*", SearchOption.AllDirectories))
+                {
+                    var relativePath = AgentDocsWriter.GetRelativePathWithForwardSlashes(sourceFile, skillDir);
+                    Assert.IsTrue(File.Exists(Path.Combine(skillRoot, relativePath)), $"missing {relativePath} for skill {Path.GetFileName(skillDir)}");
+                }
             }
         }
 
@@ -77,12 +79,12 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
         }
 
         [Test]
-        public void ResolveSkillTemplateSourceDir_ReturnsADirectoryContainingSkillMd()
+        public void ResolveSkillTemplatesRoot_ReturnsADirectoryContainingAPickleBddSubfolderWithSkillMd()
         {
-            var sourceDir = AgentDocsScaffolder.ResolveSkillTemplateSourceDir();
+            var root = AgentDocsScaffolder.ResolveSkillTemplatesRoot();
 
-            Assert.IsTrue(Directory.Exists(sourceDir), $"{sourceDir} does not exist");
-            Assert.IsTrue(File.Exists(Path.Combine(sourceDir, "SKILL.md")), "SKILL.md missing from resolved source dir");
+            Assert.IsTrue(Directory.Exists(Path.Combine(root, "pickle-bdd")), "pickle-bdd subfolder missing from resolved templates root");
+            Assert.IsTrue(File.Exists(Path.Combine(root, "pickle-bdd", "SKILL.md")), "SKILL.md missing from pickle-bdd template");
         }
     }
 }

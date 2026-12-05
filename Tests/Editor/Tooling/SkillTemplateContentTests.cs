@@ -8,12 +8,12 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
     public class SkillTemplateContentTests
     {
         private static string ReadSkillFile(string relativePath) =>
-            File.ReadAllText(Path.Combine(AgentDocsScaffolder.ResolveSkillTemplateSourceDir(), relativePath));
+            File.ReadAllText(Path.Combine(Path.Combine(AgentDocsScaffolder.ResolveSkillTemplatesRoot(), "pickle-bdd"), relativePath));
 
         [Test]
         public void SkillTemplate_ContainsExpectedFiles()
         {
-            var sourceDir = AgentDocsScaffolder.ResolveSkillTemplateSourceDir();
+            var sourceDir = Path.Combine(AgentDocsScaffolder.ResolveSkillTemplatesRoot(), "pickle-bdd");
             var relativePaths = Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories)
                 .Select(f => AgentDocsWriter.GetRelativePathWithForwardSlashes(f, sourceDir));
 
@@ -34,7 +34,7 @@ namespace HamerSoft.Pickle.Tests.Editor.Tooling
         [Test]
         public void AllSkillFiles_AreNonEmpty()
         {
-            var sourceDir = AgentDocsScaffolder.ResolveSkillTemplateSourceDir();
+            var sourceDir = Path.Combine(AgentDocsScaffolder.ResolveSkillTemplatesRoot(), "pickle-bdd");
             foreach (var sourceFile in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
                 Assert.IsFalse(string.IsNullOrWhiteSpace(File.ReadAllText(sourceFile)), $"{sourceFile} is empty");
         }
