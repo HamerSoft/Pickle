@@ -4,6 +4,15 @@ Pickle is a Gherkin BDD driver for Unity's native Test Framework. Phase 1 covers
 PlayMode in the Editor only — IL2CPP/on-device builds and AI-agent-driven steps are deferred to
 Phase 2.
 
+**EditMode vs PlayMode boundary.** EditMode is for deterministic logic/unit-style scenarios (state,
+calculations, rules) and runs in an Editor-only test assembly. PlayMode is for gameplay/scene/
+physics/frame-timing behavior. The execution path is the same in both modes: `GherkinSuiteAttribute`
+builds each scenario as a real NUnit test wrapping an `IEnumerator` method, and Unity's own test
+runner pumps it (`[UnityTest]`-shaped). `CoroutineRunner` flattens nested yields and normalizes
+failures but always yields back to Unity — Pickle does not install an `EditorApplication.update`
+pump. A step may `yield return null` in EditMode; gameplay waits that depend on the runtime loop
+belong in PlayMode.
+
 Pickle never writes its own test runner. It parses `.feature` files into real `[Test]`/`[UnityTest]`
 methods that NUnit and Unity's Test Runner discover, build, and execute exactly as if a developer
 had hand-written them. Everything in this document exists to make that translation faithful.

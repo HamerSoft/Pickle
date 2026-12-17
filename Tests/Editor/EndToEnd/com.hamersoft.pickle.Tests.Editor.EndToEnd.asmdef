@@ -1,0 +1,22 @@
+{
+    "name": "com.hamersoft.pickle.Tests.Editor.EndToEnd",
+    "rootNamespace": "",
+    "references": [
+        "com.hamersoft.pickle.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

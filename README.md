@@ -12,6 +12,11 @@ Runner tree next to your regular tests.
 > AI-agent-driven step implementations are planned for a later phase. See
 > [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#known-accepted-limitations-phase-1) for the
 > current, explicitly accepted limitations.
+>
+> **EditMode vs PlayMode:** use EditMode for deterministic logic/unit-style scenarios (state,
+> calculations, rules). Use PlayMode for gameplay/scene/physics/frame-timing behavior. A step may
+> return `IEnumerator` in either mode; Pickle yields it back to Unity's own test runner (no custom
+> editor coroutine pump), the same `[UnityTest]`-shaped path in both modes.
 
 ## Why
 

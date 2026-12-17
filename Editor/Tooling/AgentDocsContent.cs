@@ -14,7 +14,10 @@ namespace HamerSoft.Pickle.Editor.Tooling
 This project uses [Pickle](https://github.com/HamerSoft/Pickle), a Gherkin BDD driver for
 Unity's native Test Framework. A `.feature` file's scenarios become real NUnit `[Test]`/
 `[UnityTest]` objects, discovered and run by Unity's own Test Runner - no custom runner, no
-separate results format. Works on both Mono and CoreCLR.
+separate results format. Works on both Mono and CoreCLR. Supports EditMode (logic/unit-style
+scenarios in an Editor-only test assembly) and PlayMode (gameplay/scene/physics behavior). An
+`IEnumerator` step is pumped by Unity's own test runner in both modes (no custom editor coroutine
+pump) - keep EditMode scenarios deterministic and free of runtime-loop assumptions.
 
 When you add or change gameplay/player-facing behavior, add or update a `.feature` scenario
 covering it - the same way you'd add a unit test, even if nobody asked for BDD coverage by
